@@ -51,7 +51,7 @@ Engine: a practice marked `ephemeral: true` is omitted from the Apple sheet and 
 
 Apple publishes a closed list (contact info, health, financial, location, sensitive info, contacts, user content, browsing history, search history, identifiers, purchases, usage, diagnostics, surroundings, body, other). Google publishes its own list and a CSV of question ids (`PSL_...` in the sample). The two lists do not line up name for name. Precise location is a good example: Apple defines it as latitude/longitude with three or more decimal places; Google defines it as an area smaller than 3 square kilometers, and both say an inferred location (IP address) still counts.
 
-The snapshot does not contain a finished crosswalk. [The spec](SPEC.md#store-difference-engine) blocks a privacy seal on `privacy.map.incomplete` until a reviewed row exists for every official type, each row carrying the source URL. That import is a milestone. Filling the gaps from memory is not allowed.
+The snapshot `data_type_map` is that crosswalk. A row is `verified` only when both labels were on the pages fetched for this snapshot and the definitions describe the same fact. `unverified` rows are reviewed gaps: precise and coarse location use different definitions, and some types exist on only one store. Those rows warn (`privacy.map.unverified`) and do not block sealing. A practice whose id has no row is `privacy.unmapped` and blocks. An official label with no row is `privacy.map.incomplete` and blocks. Both messages name the missing type. Play question ids are copied only from the Data safety help sample. Other question ids are not invented.
 
 ### Responsibility
 

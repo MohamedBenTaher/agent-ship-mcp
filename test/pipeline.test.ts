@@ -115,8 +115,12 @@ describe('packet pipeline', () => {
       ],
     });
     assert.ok(sealed.packetId);
-    assert.equal(sealed.manifest?.submittable, false);
-    assert.ok(sealed.findings.some((item) => item.id === 'privacy.map.incomplete'));
+    assert.equal(sealed.manifest?.submittable, true);
+    assert.equal(sealed.manifest?.stage, 'sealed');
+    assert.equal(
+      sealed.findings.some((item) => item.id === 'privacy.map.incomplete'),
+      false,
+    );
     const manifestText = readFileSync(path.join(sealed.dir ?? '', 'manifest.json'), 'utf8');
     assert.equal(manifestText.includes('do-not-store'), false);
     assert.equal(manifestText.includes(root), false);
@@ -148,7 +152,8 @@ describe('packet pipeline', () => {
       confirmSubmit: false,
       release: 'manual',
     });
-    assert.equal(submitted.results[0]?.status, 'needs_human');
+    assert.equal(submitted.results[0]?.status, 'sealed');
+    assert.deepEqual(submitted.results[0]?.executed, []);
     assert.equal(submitted.results[0]?.dryRun, true);
     assert.equal(submitted.results[0]?.credentials, 'missing');
     assert.equal(JSON.stringify(submitted).includes('READY_FOR_SALE'), false);
@@ -258,9 +263,13 @@ describe('packet pipeline', () => {
         .map((item) => item.id),
     });
     assert.ok(sealed.packetId);
-    assert.equal(sealed.manifest?.submittable, false);
+    assert.equal(sealed.manifest?.submittable, true);
+    assert.equal(sealed.manifest?.stage, 'sealed');
     assert.deepEqual(sealed.manifest?.stores, ['apple', 'google']);
-    assert.ok(sealed.findings.some((item) => item.id === 'privacy.map.incomplete'));
+    assert.equal(
+      sealed.findings.some((item) => item.id === 'privacy.map.incomplete'),
+      false,
+    );
     const manifestText = readFileSync(path.join(sealed.dir ?? '', 'manifest.json'), 'utf8');
     assert.equal(manifestText.includes(root), false);
   });

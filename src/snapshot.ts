@@ -7,6 +7,52 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 export type SnapshotStatus = 'verified' | 'conflict' | 'unverified' | 'choice';
 
+export type PrivacyMapStatus = 'verified' | 'unverified';
+
+export type PrivacyEndpoint = {
+  category: string;
+  label: string;
+  question_id?: string;
+  category_question_id?: string;
+};
+
+export type PrivacyMapRow = {
+  id: string;
+  status: PrivacyMapStatus;
+  apple?: PrivacyEndpoint;
+  google?: PrivacyEndpoint;
+  note?: string;
+};
+
+export type PlayCsvSample = {
+  columns: string[];
+  requirements: {
+    multiple_choice: string;
+    single_choice: string;
+    maybe_required: string;
+  };
+  usage: {
+    collection_and_sharing: string;
+    only_collected: string;
+    only_shared: string;
+    ephemeral: string;
+    user_control: string;
+    control_optional: string;
+    control_required: string;
+    collection_purpose: string;
+    sharing_purpose: string;
+  };
+  purposes: Record<string, string>;
+};
+
+export type DataTypeMap = {
+  sources: string[];
+  rows: PrivacyMapRow[];
+  apple_types: string[];
+  google_types: string[];
+  play_sample: PlayCsvSample;
+};
+
 export type Snapshot = {
   snapshot_version: string;
   fetched_on: string;
@@ -65,6 +111,7 @@ export type Snapshot = {
   };
   conflicts: Record<string, { v1_rule?: string }>;
   unverified: Array<{ id: string; do_not?: string }>;
+  data_type_map?: DataTypeMap;
 };
 
 let cached: Snapshot | undefined;

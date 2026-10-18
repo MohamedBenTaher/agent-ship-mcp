@@ -166,7 +166,7 @@ export function createServer(): McpServer {
     'map_store_differences',
     {
       description:
-        'Project neutral privacy practices onto Apple and Google. The data-type map is incomplete, so the result is a checklist, not a filing.',
+        'Project neutral privacy practices onto Apple and Google using the snapshot data-type map. Verified rows project both ways. Unverified rows warn and do not block. A data type with no row blocks, and the message names it.',
       inputSchema: z.object({
         practices: z.array(practice),
         encryptionInTransit: z.boolean().optional(),

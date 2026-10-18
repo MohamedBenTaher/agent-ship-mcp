@@ -40,6 +40,12 @@ export const PREFLIGHT_RULES: PreflightRule[] = [
   { id: 'packet.confirm.missing', severity: 'blocker', evidence: 'spec' },
   { id: 'privacy.purpose.unmapped', severity: 'warning', evidence: 'spec' },
   { id: 'privacy.unmapped', severity: 'blocker', evidence: 'spec' },
+  {
+    id: 'privacy.map.unverified',
+    severity: 'warning',
+    evidence: 'unverified',
+    avoidsUnverified: 'privacy_crosswalk_unverified_rows',
+  },
   { id: 'design.splash.missing', severity: 'blocker', evidence: 'spec' },
   { id: 'design.tokens.inferred', severity: 'warning', evidence: 'spec' },
   { id: 'apple.ipad.support_unknown', severity: 'warning', evidence: 'spec' },
@@ -84,6 +90,15 @@ export function assertBlockersAreVerified(snapshot: Snapshot = loadSnapshot()): 
   if (!unverified.has('apple_marketing_icon')) {
     throw new Error(
       'Expected apple_marketing_icon to remain unverified until the icon spec is re-read',
+    );
+  }
+  const privacyRow = PREFLIGHT_RULES.find((rule) => rule.id === 'privacy.map.unverified');
+  if (!privacyRow || privacyRow.severity === 'blocker') {
+    throw new Error('privacy.map.unverified must stay a warning');
+  }
+  if (!unverified.has('privacy_crosswalk_unverified_rows')) {
+    throw new Error(
+      'Expected privacy_crosswalk_unverified_rows to remain unverified so those rows cannot block',
     );
   }
 }

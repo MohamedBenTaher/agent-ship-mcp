@@ -82,7 +82,7 @@ Sizes, character limits, enums, and known API gaps live in [docs/requirements/sn
 
 Code loads the snapshot. Prose quotes it. A checker that encodes a pixel size from memory is a bug. `UNVERIFIED` items may warn. They may not block a submission.
 
-The privacy data-type crosswalk is deliberately incomplete in this repo. Completing it is an implementation milestone, done by importing the official lists and reviewing each row. A half-invented crosswalk would be worse than a gap.
+The privacy data-type crosswalk lives in the snapshot `data_type_map`. Rows are taken from the Apple privacy details page and the Play Data safety page. A pairing whose definitions do not match, or a type that exists on only one store, stays `status: unverified` and must not block sealing. Play question ids that were not in the fetched sample CSV are not invented. See [docs/V1_STATUS.md](docs/V1_STATUS.md).
 
 ## 13. MIT is the placeholder license
 

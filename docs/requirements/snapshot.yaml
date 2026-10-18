@@ -332,3 +332,332 @@ unverified:
       Still treat an empty iOS usage-description string as a blocker.
       The message should say the purpose string is missing, and cite the
       guideline only after the wording is re-read.
+  - id: privacy_crosswalk_unverified_rows
+    claim: >
+      A data_type_map row with status unverified is a reviewed gap: the
+      store definitions do not match, or the type exists on only one store.
+    until: Re-read both privacy pages before setting that row to verified.
+    do_not: Block sealing because a practice uses an unverified data_type_map row.
+
+# Apple labels: app privacy details. Google labels: Play Data safety.
+# status=verified — both labels were on those pages and describe the same fact.
+# status=unverified — warn only. Never a seal blocker.
+# Play question ids are copied only from the Data safety help sample
+# (Name, Approximate location, and the PSL_NAME usage template).
+data_type_map:
+  sources: [apple_privacy_details, play_data_safety]
+  apple_types:
+    - Name
+    - Email Address
+    - Phone Number
+    - Physical Address
+    - Other User Contact Info
+    - Health
+    - Fitness
+    - Payment Info
+    - Credit Info
+    - Other Financial Info
+    - Precise Location
+    - Coarse Location
+    - Sensitive Info
+    - Contacts
+    - Emails or Text Messages
+    - Photos or Videos
+    - Audio Data
+    - Gameplay Content
+    - Customer Support
+    - Other User Content
+    - Browsing History
+    - Search History
+    - User ID
+    - Device ID
+    - Purchase History
+    - Product Interaction
+    - Advertising Data
+    - Other Usage Data
+    - Crash Data
+    - Performance Data
+    - Other Diagnostic Data
+    - Environment Scanning
+    - Hands
+    - Head
+    - Other Data Types
+  google_types:
+    - Approximate location
+    - Precise location
+    - Name
+    - Email address
+    - User IDs
+    - Address
+    - Phone number
+    - Race and ethnicity
+    - Political or religious beliefs
+    - Sexual orientation
+    - Other info
+    - User payment info
+    - Purchase history
+    - Credit score
+    - Other financial info
+    - Health info
+    - Fitness info
+    - Emails
+    - SMS or MMS
+    - Other in-app messages
+    - Photos
+    - Videos
+    - Voice or sound recordings
+    - Music files
+    - Other audio files
+    - Files and docs
+    - Calendar events
+    - Contacts
+    - App interactions
+    - In-app search history
+    - Installed apps
+    - Other user-generated content
+    - Other actions
+    - Web browsing history
+    - Crash logs
+    - Diagnostics
+    - Other app performance data
+    - Device or other IDs
+  play_sample:
+    columns:
+      - Question ID (machine readable)
+      - Response ID (machine readable)
+      - Response value
+      - Answer requirement
+      - Human-friendly question label
+    requirements:
+      multiple_choice: MULTIPLE_CHOICE
+      single_choice: SINGLE_CHOICE
+      maybe_required: MAYBE_REQUIRED
+    usage:
+      collection_and_sharing: "PSL_DATA_USAGE_RESPONSES:{type}:PSL_DATA_USAGE_COLLECTION_AND_SHARING"
+      only_collected: PSL_DATA_USAGE_ONLY_COLLECTED
+      only_shared: PSL_DATA_USAGE_ONLY_SHARED
+      ephemeral: "PSL_DATA_USAGE_RESPONSES:{type}:PSL_DATA_USAGE_EPHEMERAL"
+      user_control: "PSL_DATA_USAGE_RESPONSES:{type}:DATA_USAGE_USER_CONTROL"
+      control_optional: PSL_DATA_USAGE_USER_CONTROL_OPTIONAL
+      control_required: PSL_DATA_USAGE_USER_CONTROL_REQUIRED
+      collection_purpose: "PSL_DATA_USAGE_RESPONSES:{type}:DATA_USAGE_COLLECTION_PURPOSE"
+      sharing_purpose: "PSL_DATA_USAGE_RESPONSES:{type}:DATA_USAGE_SHARING_PURPOSE"
+    purposes:
+      app_functionality: PSL_APP_FUNCTIONALITY
+      analytics: PSL_ANALYTICS
+      developer_communications: PSL_DEVELOPER_COMMUNICATIONS
+      fraud_security_compliance: PSL_FRAUD_PREVENTION_SECURITY
+      advertising_or_marketing: PSL_ADVERTISING
+      personalization: PSL_PERSONALIZATION
+      account_management: PSL_ACCOUNT_MANAGEMENT
+  rows:
+    - id: name
+      status: verified
+      apple: { category: Contact Info, label: Name }
+      google:
+        category: Personal info
+        label: Name
+        question_id: PSL_NAME
+        category_question_id: PSL_DATA_TYPES_PERSONAL
+    - id: email
+      status: verified
+      apple: { category: Contact Info, label: Email Address }
+      google: { category: Personal info, label: Email address }
+    - id: phone
+      status: verified
+      apple: { category: Contact Info, label: Phone Number }
+      google: { category: Personal info, label: Phone number }
+    - id: physical_address
+      status: verified
+      apple: { category: Contact Info, label: Physical Address }
+      google: { category: Personal info, label: Address }
+    - id: health
+      status: verified
+      apple: { category: "Health & Fitness", label: Health }
+      google: { category: Health and fitness, label: Health info }
+    - id: fitness
+      status: verified
+      apple: { category: "Health & Fitness", label: Fitness }
+      google: { category: Health and fitness, label: Fitness info }
+    - id: payment_info
+      status: verified
+      apple: { category: Financial Info, label: Payment Info }
+      google: { category: Financial info, label: User payment info }
+    - id: credit_info
+      status: verified
+      apple: { category: Financial Info, label: Credit Info }
+      google: { category: Financial info, label: Credit score }
+    - id: other_financial
+      status: verified
+      apple: { category: Financial Info, label: Other Financial Info }
+      google: { category: Financial info, label: Other financial info }
+    - id: purchase_history
+      status: verified
+      apple: { category: Purchases, label: Purchase History }
+      google: { category: Financial info, label: Purchase history }
+    - id: contacts
+      status: verified
+      apple: { category: Contacts, label: Contacts }
+      google: { category: Contacts, label: Contacts }
+    - id: user_id
+      status: verified
+      apple: { category: Identifiers, label: User ID }
+      google: { category: Personal info, label: User IDs }
+    - id: device_id
+      status: verified
+      apple: { category: Identifiers, label: Device ID }
+      google: { category: Device or other IDs, label: Device or other IDs }
+    - id: emails
+      status: verified
+      apple: { category: User Content, label: Emails or Text Messages }
+      google: { category: Messages, label: Emails }
+    - id: sms
+      status: verified
+      apple: { category: User Content, label: Emails or Text Messages }
+      google: { category: Messages, label: SMS or MMS }
+    - id: in_app_messages
+      status: verified
+      apple: { category: User Content, label: Emails or Text Messages }
+      google: { category: Messages, label: Other in-app messages }
+    - id: photos
+      status: verified
+      apple: { category: User Content, label: Photos or Videos }
+      google: { category: Photos and videos, label: Photos }
+    - id: videos
+      status: verified
+      apple: { category: User Content, label: Photos or Videos }
+      google: { category: Photos and videos, label: Videos }
+    - id: voice_audio
+      status: verified
+      apple: { category: User Content, label: Audio Data }
+      google: { category: Audio files, label: Voice or sound recordings }
+    - id: browsing_history
+      status: verified
+      apple: { category: Browsing History, label: Browsing History }
+      google: { category: Web browsing, label: Web browsing history }
+    - id: search_history
+      status: verified
+      apple: { category: Search History, label: Search History }
+      google: { category: App activity, label: In-app search history }
+    - id: product_interaction
+      status: verified
+      apple: { category: Usage Data, label: Product Interaction }
+      google: { category: App activity, label: App interactions }
+    - id: crash_data
+      status: verified
+      apple: { category: Diagnostics, label: Crash Data }
+      google: { category: App info and performance, label: Crash logs }
+    - id: performance_data
+      status: verified
+      apple: { category: Diagnostics, label: Performance Data }
+      google: { category: App info and performance, label: Diagnostics }
+    - id: other_diagnostics
+      status: verified
+      apple: { category: Diagnostics, label: Other Diagnostic Data }
+      google: { category: App info and performance, label: Other app performance data }
+    - id: other_user_content
+      status: verified
+      apple: { category: User Content, label: Other User Content }
+      google: { category: App activity, label: Other user-generated content }
+    - id: race_ethnicity
+      status: verified
+      apple: { category: Sensitive Info, label: Sensitive Info }
+      google: { category: Personal info, label: Race and ethnicity }
+    - id: political_religious
+      status: verified
+      apple: { category: Sensitive Info, label: Sensitive Info }
+      google: { category: Personal info, label: Political or religious beliefs }
+    - id: sexual_orientation
+      status: verified
+      apple: { category: Sensitive Info, label: Sensitive Info }
+      google: { category: Personal info, label: Sexual orientation }
+    - id: coarse_location
+      status: unverified
+      note: >
+        Apple coarse location is lower resolution than latitude/longitude
+        with three or more decimal places. Play approximate location is an
+        area of at least 3 square kilometers. The sample question id is
+        recorded and is not filed while this row is unverified.
+      apple: { category: Location, label: Coarse Location }
+      google:
+        category: Location
+        label: Approximate location
+        question_id: PSL_APPROX_LOCATION
+        category_question_id: PSL_DATA_TYPES_LOCATION
+    - id: precise_location
+      status: unverified
+      note: >
+        Apple precise location is latitude/longitude with three or more
+        decimal places. Play precise location is an area smaller than 3
+        square kilometers.
+      apple: { category: Location, label: Precise Location }
+      google: { category: Location, label: Precise location }
+    - id: other_usage
+      status: unverified
+      note: >
+        Apple "Other Usage Data" and Play "Other actions" are both residual
+        activity buckets. The Play examples include gameplay, likes, and
+        dialog options, which Apple splits further.
+      apple: { category: Usage Data, label: Other Usage Data }
+      google: { category: App activity, label: Other actions }
+    - id: other_user_contact
+      status: unverified
+      note: Play's fetched data-type list has no separate other-contact type.
+      apple: { category: Contact Info, label: Other User Contact Info }
+    - id: advertising_data
+      status: unverified
+      note: Play's fetched data-type list has no advertising-data type.
+      apple: { category: Usage Data, label: Advertising Data }
+    - id: gameplay
+      status: unverified
+      note: >
+        Play mentions gameplay inside "Other actions" and does not publish
+        a gameplay data type. That residual bucket is already paired, unverified,
+        with Other Usage Data.
+      apple: { category: User Content, label: Gameplay Content }
+    - id: customer_support
+      status: unverified
+      note: Play's fetched data-type list has no customer-support type.
+      apple: { category: User Content, label: Customer Support }
+    - id: environment_scanning
+      status: unverified
+      note: Play's fetched data-type list has no surroundings type.
+      apple: { category: Surroundings, label: Environment Scanning }
+    - id: hands
+      status: unverified
+      note: Play's fetched data-type list has no body type.
+      apple: { category: Body, label: Hands }
+    - id: head
+      status: unverified
+      note: Play's fetched data-type list has no body type.
+      apple: { category: Body, label: Head }
+    - id: other_data
+      status: unverified
+      note: Play "Other info" is other personal information, not every other data type.
+      apple: { category: Other Data, label: Other Data Types }
+    - id: other_info
+      status: unverified
+      note: >
+        Play "Other info" gives date of birth, gender identity, and veteran
+        status. Apple has no label with that definition.
+      google: { category: Personal info, label: Other info }
+    - id: music_files
+      status: unverified
+      note: Apple Audio Data is voice or sound recordings, not a music library.
+      google: { category: Audio files, label: Music files }
+    - id: other_audio
+      status: unverified
+      note: Apple Audio Data does not name a residual audio-file type.
+      google: { category: Audio files, label: Other audio files }
+    - id: files_and_docs
+      status: unverified
+      note: Apple's fetched privacy labels have no files-and-documents type.
+      google: { category: Files and docs, label: Files and docs }
+    - id: calendar_events
+      status: unverified
+      note: Apple's fetched privacy labels have no calendar type.
+      google: { category: Calendar, label: Calendar events }
+    - id: installed_apps
+      status: unverified
+      note: Apple's fetched privacy labels have no installed-apps type.
+      google: { category: App activity, label: Installed apps }
