@@ -1,0 +1,334 @@
+# Normative store-constraint snapshot for AgentShipMCP.
+# Humans: docs/STORE_DIFFERENCES.md. If a number disagrees, this file wins,
+# then fix the prose in the same change.
+# Implementation: load this file. Do not retype the numbers into code.
+#
+# status=verified   — read from the cited page on fetched_on.
+# status=conflict   — the cited page contains two rules that do not agree.
+# status=unverified — do not fail a user submission on this until re-checked.
+# status=choice     — our render target, not a store requirement.
+
+snapshot_version: 2026-10-18.1
+fetched_on: 2026-10-18
+
+sources:
+  apple_screenshots:
+    url: https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/
+    fetched_on: 2026-10-18
+  apple_app_info:
+    url: https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/
+    fetched_on: 2026-10-18
+  apple_version_info:
+    url: https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information
+    fetched_on: 2026-10-18
+  apple_privacy_help:
+    url: https://developer.apple.com/help/app-store-connect/reference/app-privacy/
+    fetched_on: 2026-10-18
+  apple_privacy_details:
+    url: https://developer.apple.com/app-store/app-privacy-details/
+    fetched_on: 2026-10-18
+  apple_product_page:
+    url: https://developer.apple.com/app-store/product-page/
+    fetched_on: 2026-10-18
+  apple_statuses:
+    url: https://developer.apple.com/help/app-store-connect/reference/app-information/app-and-submission-statuses/
+    fetched_on: 2026-10-18
+  apple_version_states:
+    url: https://developer.apple.com/documentation/appstoreconnectapi/appstoreversionstate
+    fetched_on: 2026-10-18
+  apple_jwt:
+    url: https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests
+    fetched_on: 2026-10-18
+  apple_api_help:
+    url: https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/
+    fetched_on: 2026-10-18
+  apple_add_app:
+    url: https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app/
+    fetched_on: 2026-10-18
+  play_preview_assets:
+    url: https://support.google.com/googleplay/android-developer/answer/9866151
+    fetched_on: 2026-10-18
+  play_create_app:
+    url: https://support.google.com/googleplay/android-developer/answer/9859152
+    fetched_on: 2026-10-18
+  play_metadata_policy:
+    url: https://support.google.com/googleplay/android-developer/answer/9898842
+    fetched_on: 2026-10-18
+  play_data_safety:
+    url: https://support.google.com/googleplay/android-developer/answer/10787469
+    fetched_on: 2026-10-18
+  play_edits:
+    url: https://developers.google.com/android-publisher/edits
+    fetched_on: 2026-10-18
+  play_data_safety_api:
+    url: https://developers.google.com/android-publisher/api-ref/rest/v3/applications/dataSafety
+    fetched_on: 2026-10-18
+  play_getting_started:
+    url: https://developers.google.com/android-publisher/getting_started
+    fetched_on: 2026-10-18
+  mcp_sdk:
+    url: https://ts.sdk.modelcontextprotocol.io/v2/servers/tools
+    fetched_on: 2026-10-18
+
+apple:
+  screenshots:
+    formats: [jpeg, jpg, png]
+    alpha_allowed: false
+    min_count_per_device_size: 1
+    max_count_per_device_size: 10
+    required_device_sizes:
+      - id: iphone_dynamic_island_medium
+        when: app runs on iPhone
+        accepted_px:
+          portrait: [[1179, 2556], [1206, 2622]]
+          landscape: [[2556, 1179], [2622, 1206]]
+      - id: ipad_13
+        when: app supports iPadOS
+        accepted_px:
+          portrait: [[2064, 2752], [2048, 2732]]
+          landscape: [[2752, 2064], [2732, 2048]]
+    scaling: >
+      If the UI is consistent across sizes, Apple says screenshots are
+      required only for the highest required resolution and are scaled down.
+      See conflicts.screenshot_required_class before relying on scaling.
+    upcoming:
+      - id: iphone_duo
+        effective: 2027-04
+        note: >
+          Required for apps using the iOS 27.1 SDK or later, starting
+          April 2027. Outer 1398×2034, inner 2007×2853 (portrait; swap
+          for landscape). Out of v1.
+    source: apple_screenshots
+  metadata:
+    name: { min_chars: 2, max_chars: 30, source: apple_app_info }
+    subtitle: { max_chars: 30, source: apple_app_info }
+    promotional_text: { max_chars: 170, source: apple_version_info }
+    description: { max_chars: 4000, plain_text: true, html: false, source: apple_version_info }
+    keywords:
+      max_bytes: 100
+      separator: comma
+      each_term_min_chars: 3
+      source: apple_version_info
+      note: >
+        The App Store Connect reference says 100 bytes. The product-page
+        guide says 100 characters. See conflicts.apple_keywords_unit.
+        Terms must be longer than two characters. No spaces after commas
+        is stated on the product page.
+    whats_new:
+      max_chars: 4000
+      required_after_first_version: true
+      unavailable_on_first_version: true
+      source: apple_version_info
+    support_url: { required: true, source: apple_version_info }
+    marketing_url: { required: false, source: apple_version_info }
+    privacy_policy_url: { required: true, source: apple_privacy_help }
+    copyright: { required: true, source: apple_version_info }
+    review_notes: { max_bytes: 4000, source: apple_version_info }
+    review_contact: { required: true, fields: [name, email, phone], source: apple_version_info }
+    demo_account:
+      required_when: app requires login
+      source: apple_version_info
+      phone_format: international, leading +
+  privacy_purposes:
+    source: apple_privacy_details
+    items:
+      - third_party_advertising
+      - developer_advertising_or_marketing
+      - analytics
+      - product_personalization
+      - app_functionality
+      - other_purposes
+    collect_definition: >
+      Transmitting data off the device so that you or a third-party partner
+      can access it for longer than it takes to service the request in real time.
+    tracking_definition: >
+      Linking data collected from the app about a user or device with
+      third-party data for targeted advertising or ad measurement, or sharing
+      it with a data broker.
+  version_states:
+    source: apple_version_states
+    items:
+      - DEVELOPER_REMOVED_FROM_SALE
+      - DEVELOPER_REJECTED
+      - IN_REVIEW
+      - INVALID_BINARY
+      - METADATA_REJECTED
+      - PENDING_APPLE_RELEASE
+      - PENDING_CONTRACT
+      - PENDING_DEVELOPER_RELEASE
+      - PREPARE_FOR_SUBMISSION
+      - PREORDER_READY_FOR_SALE
+      - PROCESSING_FOR_APP_STORE
+      - READY_FOR_SALE
+      - REJECTED
+      - REMOVED_FROM_SALE
+      - WAITING_FOR_EXPORT_COMPLIANCE
+      - WAITING_FOR_REVIEW
+      - REPLACED_WITH_NEW_VERSION
+      - ACCEPTED
+      - READY_FOR_REVIEW
+      - NOT_APPLICABLE
+  jwt:
+    source: apple_jwt
+    alg: ES256
+    typ: JWT
+    aud_team_key: appstoreconnect-v1
+    max_exp_minutes: 20
+    note: >
+      Tokens that expire more than 20 minutes ahead are invalid except for
+      resources listed in Apple's token-lifetime section. Individual keys use
+      sub=user and omit iss. Team keys use iss=issuer id.
+
+google_play:
+  icon:
+    px: [512, 512]
+    format: png-32-with-alpha
+    max_bytes: 1048576
+    required: true
+    source: play_preview_assets
+  feature_graphic:
+    px: [1024, 500]
+    formats: [jpeg, png-24-no-alpha]
+    required_to_publish: true
+    alt_text_recommended_max_chars: 140
+    source: play_preview_assets
+  phone_screenshots:
+    min_count_to_publish: 2
+    max_count_per_device_type: 8
+    min_side_px: 320
+    max_side_px: 3840
+    max_aspect_long_over_short: 2
+    formats: [jpeg, png-24-no-alpha]
+    source: play_preview_assets
+    recommendation_eligibility:
+      blocks_publish: false
+      min_count: 4
+      min_side_px: 1080
+      aspect: { portrait: "9:16", landscape: "16:9" }
+      portrait_min_px: [1080, 1920]
+      landscape_min_px: [1920, 1080]
+  metadata:
+    title: { max_chars: 30, source: play_create_app }
+    short_description: { max_chars: 80, required: true, source: play_create_app }
+    full_description: { max_chars: 4000, source: play_create_app }
+    character_counter_note: >
+      Google says the limits apply to full-width and half-width characters
+      and are maxima regardless of character type. The exact counter
+      (code points vs UTF-16 vs graphemes) is unverified. See unverified.
+  data_safety:
+    source: play_data_safety
+    required_for: all apps on closed, open, or production tracks
+    exempt: apps active only on an internal testing track
+    privacy_policy_required: true
+    even_if_no_data_collected: true
+    write_api:
+      source: play_data_safety_api
+      method: POST
+      path: /androidpublisher/v3/applications/{packageName}/dataSafety
+      body: { safetyLabels: "CSV contents" }
+      scope: https://www.googleapis.com/auth/androidpublisher
+  purposes:
+    source: play_data_safety
+    items:
+      - app_functionality
+      - analytics
+      - developer_communications
+      - advertising_or_marketing
+      - fraud_prevention_security_compliance
+      - personalization
+      - account_management
+  edits_api:
+    source: play_edits
+    requires_existing_app_and_one_apk_uploaded_in_console: true
+    can_unpublish: false
+    can_complete_legal_consents: false
+    console_edit_discards_open_api_edit: true
+    changes_live_only_after_commit: true
+  auth:
+    source: play_getting_started
+    preferred: service_account
+    scope: https://www.googleapis.com/auth/androidpublisher
+    note: Invite the service-account email in Play Console Users and permissions.
+
+implementation_choices:
+  apple_iphone_screenshot_px: [1206, 2622]
+  apple_ipad_screenshot_px: [2064, 2752]
+  play_phone_screenshot_px: [1080, 1920]
+  play_phone_screenshot_count_target: 4
+  play_feature_graphic_format: png-24-no-alpha
+  note: >
+    These are render targets inside the verified accepted sets. Shipping a
+    different accepted size is still compliant. Play's publish minimum is
+    2 screenshots; 4 matches the recommendation-eligibility guideline and
+    is still a choice.
+
+conflicts:
+  apple_keywords_unit:
+    sources: [apple_version_info, apple_product_page]
+    statement_a: App Store Connect reference — up to 100 bytes.
+    statement_b: Product-page guide — 100 characters, comma-separated, no spaces after commas.
+    v1_rule: >
+      Reject when UTF-8 byte length exceeds 100. That also rejects a
+      100-character string that is longer than 100 bytes. ASCII strings
+      are treated the same by both pages.
+  screenshot_required_class:
+    source: apple_screenshots
+    statement_a: >
+      Required device sizes: at least one iPhone screenshot for Dynamic
+      Island (medium display); 13-inch iPad if the app supports iPadOS.
+    statement_b: >
+      iPhone with Face ID (large display) is required if the app runs on
+      iPhone and screenshots for iPhone with Dynamic Island (large display)
+      are not provided.
+    v1_rule: >
+      Generate Dynamic Island medium at the chosen size. Do not claim that
+      this satisfies statement_b via scaling. Confirm against a real App
+      Store Connect draft before the submit milestone enforces a class.
+
+unverified:
+  - id: apple_marketing_icon
+    claim: 1024×1024 PNG, no alpha, no pre-rounded corners.
+    until: Re-read the current App Store Connect icon specification.
+    do_not: Block submission on icon pixel size until verified. Warn only.
+  - id: apple_create_app_record_api
+    claim: >
+      Practitioner reports say POST /v1/apps returns 403. Apple's help page
+      documents creating the record in the website, and says the API can
+      manage metadata, pricing, subscriptions, and in-app purchases.
+    until: Read the current OpenAPI document for /v1/apps allowed methods.
+    do_not: Automate app-record creation in v1.
+  - id: apple_privacy_write_api
+    claim: >
+      The public pages fetched on 2026-10-18 show privacy answers entered
+      in App Store Connect and do not document a write endpoint.
+    until: Search the current OpenAPI spec for a privacy-details write resource.
+    do_not: Scrape the console. Emit a checklist until a write endpoint is confirmed.
+  - id: apple_state_attribute_name
+    claim: >
+      A non-Apple mirror says appStoreState is deprecated in favor of
+      appVersionState. Apple's own AppStoreVersionState page lists the enum.
+    until: Read one live version payload or the current resource schema.
+    do_not: Drop either field. Map whichever is present.
+  - id: play_review_status_field
+    claim: >
+      The edits API exposes track releases. Which field reports "in review"
+      versus a policy rejection was not on the pages fetched.
+    until: Read the tracks resource schema and one real rejected release.
+    do_not: Treat an unknown status string as success.
+  - id: play_character_counter
+    claim: Code-point length equals the Play Console counter.
+    until: Compare a full-width character string against the console counter.
+    do_not: >
+      Use a single counter. Reject a string if either Unicode code-point
+      length or UTF-16 length exceeds the published maximum.
+  - id: play_image_type_enum
+    claim: Exact imageType path values (phoneScreenshots, featureGraphic, icon).
+    until: Read the edits.images resource reference.
+    do_not: Hardcode the enum from memory in the adapter. Generate it from the pinned API schema.
+  - id: guideline_5_1_1_wording
+    claim: The current sentence of App Review Guideline 5.1.1.
+    until: Re-read the guideline before quoting it in a finding message.
+    do_not: >
+      Still treat an empty iOS usage-description string as a blocker.
+      The message should say the purpose string is missing, and cite the
+      guideline only after the wording is re-read.
