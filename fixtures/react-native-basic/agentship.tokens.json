@@ -1,0 +1,12 @@
+{
+  "color": {
+    "background": "#102030",
+    "surface": "#1B2A3A",
+    "text": "#F7F3EA",
+    "primary": "#F2C14E",
+    "secondary": "#7FDBDA",
+    "accent": "#E07A5F"
+  },
+  "spacing": 8,
+  "radius": 12
+}

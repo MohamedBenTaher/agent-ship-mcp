@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "Gaps",
+    "description": "Best free app #1",
+    "splash": { "image": "./assets/missing-splash.png" },
+    "ios": { "bundleIdentifier": "com.example.gaps", "supportsTablet": false },
+    "android": { "package": "com.example.gaps" }
+  }
+}

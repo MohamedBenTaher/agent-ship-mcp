@@ -1,29 +1,104 @@
 # AgentShipMCP
 
-AgentShipMCP gets one React Native or Flutter app submitted to the App Store and Google Play. The app already exists and already builds. This product prepares the store packet, submits it, and watches the result.
+AgentShipMCP gets one React Native or Flutter app submitted to the App Store and Google Play. The app already exists and already builds. This package prepares the store packet, dry-runs the submission, and watches status through a local state machine.
 
-This repository is the product and technical specification. It contains no server, no CLI, and no app. The implementation is a later package, installed with one command:
+v1 is a local stdio MCP server. There is no account and no hosted queue. It does not compile, sign, or edit the app.
+
+The product contract is [docs/SPEC.md](docs/SPEC.md). What this tree actually implements, including dry-run limits, is [docs/V1_STATUS.md](docs/V1_STATUS.md).
+
+## Run it
+
+Node 22.13 or newer.
 
 ```bash
-npx -y agentship-mcp
+npm install
+npm run build
+npm start
 ```
 
-That package is not published from this repo. v1 runs as a local MCP server inside Cursor or Claude Code. There is no account to create and no hosted queue.
+`npm start` launches the stdio server from `dist/index.js`. `npm run dev` runs the TypeScript entry with `tsx`. Cursor or Claude Code should point at the built file until the package is published:
 
-## One job
+```json
+{
+  "mcpServers": {
+    "agentship": {
+      "command": "node",
+      "args": ["--disable-warning=ExperimentalWarning", "/absolute/path/to/agentship-mcp/dist/index.js"]
+    }
+  }
+}
+```
 
-Take a project directory and finish with a store submission that is either accepted, rejected with a concrete fix, or stopped on a missing human step. Everything in the spec serves that job.
+After publish, the same bin is:
+
+```json
+{
+  "mcpServers": {
+    "agentship": {
+      "command": "npx",
+      "args": ["-y", "agentship-mcp"]
+    }
+  }
+}
+```
+
+`npx -y agentship-mcp` does nothing useful until that publish. The `bin` field is `agentship-mcp` → `dist/index.js`.
+
+State and packets go to `AGENTSHIP_HOME`, or `~/.agentship` when that variable is unset. The directory is created mode `0700` when the process is allowed to.
+
+Store credentials, when you have them, are paths in the environment. They are not written into the repo or into a packet.
+
+```bash
+export AGENTSHIP_APPLE_KEY_ID="..."
+export AGENTSHIP_APPLE_ISSUER_ID="..."
+export AGENTSHIP_APPLE_KEY_PATH="/absolute/path/AuthKey.p8"
+export AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH="/absolute/path/play-service-account.json"
+```
+
+Without those variables, `submit` returns the request plan and `credentials: "missing"`. It does not invent a store response. Live Apple `GET /v1/apps` also requires `AGENTSHIP_ALLOW_LIVE_WRITE=1`. Play edit creation is not called from `submit`.
+
+## Tools
+
+Implemented:
+
+- `detect_project`
+- `extract_design`
+- `preflight`
+- `render_screenshots`
+- `render_feature_graphic`
+- `build_metadata`
+- `map_store_differences`
+- `seal_packet`
+- `submit` (dry-run packet and request plan)
+- `monitor`
+- `get_packet`
+- `explain_store_error`
+- `rescue`
+
+Deferred: `export_launch_kit`. Launch Kit is post-approval and is not in this slice.
+
+## Checks
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run e2e
+```
+
+`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, and error translation. `npm run e2e` starts `dist/index.js` over stdio and runs detect → preflight → render → packet against `fixtures/react-native-basic` and `fixtures/flutter-basic`.
 
 ## Pipeline
 
 1. **Detect** the project and normalize it to one internal model, whether the app is React Native or Flutter.
-2. **Preflight** and block submission on store-breaking gaps.
-3. **Screenshot studio** renders exact store sizes from the app's own colors, type, logo, and captures.
-4. **Metadata pack** fills every field the store APIs accept, and writes a copy-ready packet for the fields they do not.
-5. **Submit** the sealed packet.
-6. **Monitor** build and review status until a terminal state, then translate a rejection into a change list.
+2. **Preflight** and block a submittable packet on store-breaking gaps.
+3. **Screenshot studio** renders the snapshot sizes from the app's own colors, type, logo, and captures.
+4. **Metadata pack** drafts the fields the packet can carry, and writes a copy sheet for the fields the APIs do not accept yet.
+5. **Submit** the sealed packet as a dry-run unless credentials and an explicit live flag are present.
+6. **Monitor** local or mocked status until a terminal state, then translate a rejection into a change list.
 
-Launch Kit runs only after approval. It never gates the steps above. See [the spec](docs/SPEC.md).
+Launch Kit runs only after approval. It is not implemented. See [the spec](docs/SPEC.md).
 
 ## Who it is for
 
@@ -40,6 +115,7 @@ v1 is built for one app on one machine. It is the wrong tool for a release team 
 - It does not post to X or any other network.
 - It does not create Apple or Google accounts, and it does not ask for those account passwords.
 - It does not file privacy answers the developer has not confirmed.
+- It does not report a store submission that did not happen.
 
 The full boundary is in [the spec](docs/SPEC.md#anti-jobs) and [decisions](DECISIONS.md).
 
@@ -47,26 +123,27 @@ The full boundary is in [the spec](docs/SPEC.md#anti-jobs) and [decisions](DECIS
 
 | Path | What it decides |
 | --- | --- |
+| [src/](src/) | The MCP server. |
+| [fixtures/](fixtures/) | React Native and Flutter projects used by the tests. |
 | [docs/SPEC.md](docs/SPEC.md) | Product contract. Features, gates, v1 scope, anti-jobs. |
 | [docs/TECHNICAL_RECOMMENDATIONS.md](docs/TECHNICAL_RECOMMENDATIONS.md) | Stack, MCP tools, data model, milestones. |
 | [docs/STORE_DIFFERENCES.md](docs/STORE_DIFFERENCES.md) | Apple versus Google, and what the engine does with each difference. |
 | [docs/requirements/snapshot.yaml](docs/requirements/snapshot.yaml) | Normative sizes, limits, and enums. Snapshot `2026-10-18.1`. |
+| [docs/V1_STATUS.md](docs/V1_STATUS.md) | What shipped, what is dry-run, and where the code diverges. |
 | [DECISIONS.md](DECISIONS.md) | Decisions that should not be relitigated during implementation. |
-| [LICENSE](LICENSE) | MIT, as a placeholder. Rationale in [DECISIONS.md](DECISIONS.md). |
+| [LICENSE](LICENSE) | MIT. Rationale in [DECISIONS.md](DECISIONS.md). |
 
 ## How to use these specs
 
 1. Read [DECISIONS.md](DECISIONS.md) before choosing a library or a shortcut.
-2. Treat [docs/SPEC.md](docs/SPEC.md) as the contract. A behavior that contradicts it is a bug.
-3. Implement the milestones in [the technical recommendations](docs/TECHNICAL_RECOMMENDATIONS.md#build-order) in order. Each milestone has one job and a check that must pass before the next one starts.
-4. Load numbers from [snapshot.yaml](docs/requirements/snapshot.yaml). When the prose and the snapshot disagree, the snapshot wins, and the prose is fixed in the same change.
-5. Anything tagged `UNVERIFIED` is not safe to enforce. Clear the tag by reading the linked source, then update the snapshot. The pages behind this snapshot were fetched on 2026-10-18.
-6. Keep this repo as documentation. The MCP server belongs in its own package.
+2. Treat [docs/SPEC.md](docs/SPEC.md) as the contract. A behavior that contradicts it is a bug, unless [docs/V1_STATUS.md](docs/V1_STATUS.md) records the difference.
+3. Load numbers from [snapshot.yaml](docs/requirements/snapshot.yaml). When the prose and the snapshot disagree, the snapshot wins, and the prose is fixed in the same change.
+4. Anything tagged `UNVERIFIED` is not safe to enforce. Clear the tag by reading the linked source, then update the snapshot.
 
 ## Fact discipline
 
-Store rules change, and two sections of the same Apple page currently disagree about which iPhone screenshot class is required. That conflict is recorded, not smoothed over, in the [snapshot](docs/requirements/snapshot.yaml) and in [store differences](docs/STORE_DIFFERENCES.md). The implementation confirms it against a real App Store Connect draft before a screenshot class can fail a submission.
+Store rules change, and two sections of the same Apple page currently disagree about which iPhone screenshot class is required. That conflict is recorded, not smoothed over, in the [snapshot](docs/requirements/snapshot.yaml) and in [store differences](docs/STORE_DIFFERENCES.md). The implementation renders `1206×2622` and keeps the class mismatch as a warning.
 
 ## License
 
-[MIT](LICENSE) is a placeholder so an engineer can implement from these documents without a license question blocking the first milestone. The MCP ecosystem the server will ship into is predominantly MIT. Replace `LICENSE` before any commercial or source-available release of the implementation. Rationale: [DECISIONS.md](DECISIONS.md).
+[MIT](LICENSE). The copyright line is "AgentShipMCP contributors", 2026.

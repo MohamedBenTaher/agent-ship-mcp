@@ -34,11 +34,11 @@ Other runtime libraries:
 | --- | --- | --- |
 | HTTP to the stores | `fetch` in Node | No client framework. Adapters are thin. |
 | Apple JWT | `jose`, ES256 | Matches Apple's documented JWT shape. |
-| Play auth | `google-auth-library`, service account, scope `https://www.googleapis.com/auth/androidpublisher` | Official client for the server-to-server flow Google documents. |
+| Play auth | `jose`, RS256 service-account JWT, scope `https://www.googleapis.com/auth/androidpublisher` | Same JWT library as Apple. The signed assertion is exchanged at Google's token endpoint. `google-auth-library` is not a dependency. |
 | Image resize and flatten | `sharp` | Pixel-accurate output, alpha removal, hashes of the encoded file. |
 | Layout | `satori` → SVG, then `@resvg/resvg-js` → PNG | Layout from tokens and real font files. Sharp then flattens and sets the final dimensions. |
-| Local database | `node:sqlite` when the chosen Node documents it as stable; otherwise `better-sqlite3` | One of the two, chosen at package-create time and written into the snapshot as an implementation choice. `node:sqlite` is not part of the Node 20 surface this spec is willing to assume. |
-| Encryption | `node:crypto`, AES-256-GCM | No native keychain module in v1. |
+| Local database | `node:sqlite` `DatabaseSync` | Node 22.13+ ships it. On 22.14 it still prints `ExperimentalWarning`, which the bin disables. |
+| Secrets | environment paths | `AGENTSHIP_APPLE_*` and `AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH`. The AES-256-GCM vault in [DECISIONS.md](../DECISIONS.md) is not built. See [V1_STATUS.md](V1_STATUS.md). |
 
 Playwright is not a dependency of v1. See [Console fallback](#console-fallback).
 

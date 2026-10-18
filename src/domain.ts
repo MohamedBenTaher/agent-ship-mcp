@@ -1,0 +1,208 @@
+import { createHash } from 'node:crypto';
+
+export const STORES = ['apple', 'google'] as const;
+export type Store = (typeof STORES)[number];
+
+export const SEVERITIES = ['blocker', 'warning'] as const;
+export type Severity = (typeof SEVERITIES)[number];
+
+export const FINDING_STORES = ['apple', 'google', 'both', 'project'] as const;
+export type FindingStore = (typeof FINDING_STORES)[number];
+
+export const STAGES = ['detect', 'design', 'preflight', 'assets', 'metadata', 'submit'] as const;
+export type Stage = (typeof STAGES)[number];
+
+export type Finding = {
+  id: string;
+  severity: Severity;
+  store: FindingStore;
+  stage: Stage;
+  field?: string;
+  message: string;
+  fix: string;
+};
+
+export function finding(input: Finding): Finding {
+  return input;
+}
+
+export const INTERNAL_STATUSES = [
+  'sealed',
+  'needs_human',
+  'submitting',
+  'submitted',
+  'in_review',
+  'rejected',
+  'metadata_rejected',
+  'approved',
+  'released',
+  'failed_retryable',
+  'unknown',
+  'rescue_draft',
+] as const;
+export type InternalStatus = (typeof INTERNAL_STATUSES)[number];
+
+export function assertNever(value: never, label: string): never {
+  throw new Error(`${label}: unexpected value ${JSON.stringify(value)}`);
+}
+
+export type DesignTokens = {
+  source: 'override' | 'extracted' | 'inferred';
+  color: {
+    background: string;
+    surface: string;
+    text: string;
+    primary: string;
+    secondary: string;
+    accent: string;
+  };
+  font: {
+    family: string;
+    files: Array<{ weight: number; path: string; sha256: string }>;
+    bundledFallback: boolean;
+  };
+  logo?: { path: string; sha256: string };
+  spacing: number;
+  radius: number;
+  backgroundOverride?: { path: string; sha256: string };
+};
+
+export type Permission = {
+  platform: 'ios' | 'android';
+  key: string;
+  reason?: string;
+};
+
+export type StoreHints = {
+  privacyPolicyUrl?: string;
+  supportUrl?: string;
+  marketingUrl?: string;
+  copyright?: string;
+  playIcon?: string;
+};
+
+export type Project = {
+  framework: 'react-native' | 'flutter';
+  root: string;
+  identity: {
+    displayName: string;
+    version: string;
+    buildNumber: string;
+    ios?: { bundleId: string; supportsIpad: boolean | 'unknown' };
+    android?: { applicationId: string };
+  };
+  platforms: Array<'ios' | 'android'>;
+  locales: string[];
+  permissions: Permission[];
+  design: DesignTokens;
+  storeHints: StoreHints;
+  sources: string[];
+  description?: string;
+};
+
+export type AssetSlot =
+  | 'apple.iphone'
+  | 'apple.ipad'
+  | 'play.phone'
+  | 'play.feature_graphic'
+  | 'play.icon';
+
+export type Asset = {
+  slot: AssetSlot;
+  locale: string;
+  path: string;
+  sha256: string;
+  width: number;
+  height: number;
+  format: 'png' | 'jpeg';
+  hasAlpha: boolean;
+  captureIds: string[];
+};
+
+export type MetadataDraft = {
+  store: Store;
+  locale: string;
+  fields: Record<string, string>;
+  groundedIn: string[];
+};
+
+export type InternalPurpose =
+  | 'app_functionality'
+  | 'analytics'
+  | 'personalization'
+  | 'third_party_advertising'
+  | 'developer_advertising'
+  | 'developer_communications'
+  | 'fraud_security_compliance'
+  | 'account_management'
+  | 'other';
+
+export type DataPractice = {
+  dataTypeId: string;
+  collected: boolean;
+  shared: boolean;
+  linkedToUser: boolean;
+  usedForTracking: boolean;
+  optional: boolean;
+  ephemeral: boolean;
+  purposes: InternalPurpose[];
+};
+
+export type PacketManifest = {
+  id: string;
+  schemaVersion: 'agentship.packet.v1';
+  parentId?: string;
+  revision: number;
+  createdAt: string;
+  snapshotVersion: string;
+  toolVersion: string;
+  renderer: { sharp: string; satori: string; resvg: string };
+  project: Record<string, unknown>;
+  stores: Store[];
+  locales: string[];
+  tokensHash: string;
+  metadata: Record<string, Record<string, Record<string, string>>>;
+  assets: Asset[];
+  privacy: {
+    practices: DataPractice[];
+    appleSheet: Record<string, unknown>;
+    playCsv: string;
+    confirmed: boolean;
+    filing: 'checklist';
+  };
+  preflight: Finding[];
+  acknowledgedWarningIds: string[];
+  requiresLogin: boolean;
+  submittable: boolean;
+  stage: 'draft' | 'sealed';
+};
+
+export function sha256(bytes: Buffer | string): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+export function canonicalize(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalize(item)).join(',')}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalize(record[key])}`).join(',')}}`;
+}
+
+export function hashManifest(manifest: PacketManifest): string {
+  const { id: _id, createdAt: _createdAt, ...rest } = manifest;
+  return sha256(canonicalize(rest));
+}
+
+export function blockers(findings: Finding[]): Finding[] {
+  return findings.filter((item) => item.severity === 'blocker');
+}
+
+export function unacknowledgedWarnings(findings: Finding[], acknowledged: string[]): Finding[] {
+  const ack = new Set(acknowledged);
+  return findings.filter((item) => item.severity === 'warning' && !ack.has(item.id));
+}

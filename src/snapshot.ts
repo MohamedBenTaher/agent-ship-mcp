@@ -1,0 +1,103 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+export type SnapshotStatus = 'verified' | 'conflict' | 'unverified' | 'choice';
+
+export type Snapshot = {
+  snapshot_version: string;
+  fetched_on: string;
+  apple: {
+    screenshots: {
+      formats: string[];
+      alpha_allowed: boolean;
+      min_count_per_device_size: number;
+      max_count_per_device_size: number;
+      required_device_sizes: Array<{
+        id: string;
+        accepted_px: { portrait: number[][]; landscape: number[][] };
+      }>;
+    };
+    metadata: {
+      name: { min_chars: number; max_chars: number };
+      subtitle: { max_chars: number };
+      promotional_text: { max_chars: number };
+      description: { max_chars: number };
+      keywords: { max_bytes: number; each_term_min_chars: number };
+      whats_new: { max_chars: number };
+      support_url: { required: boolean };
+      privacy_policy_url: { required: boolean };
+      copyright: { required: boolean };
+      review_notes: { max_bytes: number };
+      review_contact: { required: boolean };
+    };
+    version_states: { items: string[] };
+    privacy_purposes: { items: string[] };
+  };
+  google_play: {
+    icon: { px: number[]; max_bytes: number; required: boolean };
+    feature_graphic: { px: number[]; required_to_publish: boolean };
+    phone_screenshots: {
+      min_count_to_publish: number;
+      max_count_per_device_type: number;
+      min_side_px: number;
+      max_side_px: number;
+      max_aspect_long_over_short: number;
+    };
+    metadata: {
+      title: { max_chars: number };
+      short_description: { max_chars: number; required: boolean };
+      full_description: { max_chars: number };
+    };
+    purposes: { items: string[] };
+    data_safety: {
+      write_api: { method: string; path: string };
+    };
+  };
+  implementation_choices: {
+    apple_iphone_screenshot_px: [number, number];
+    apple_ipad_screenshot_px: [number, number];
+    play_phone_screenshot_px: [number, number];
+    play_phone_screenshot_count_target: number;
+  };
+  conflicts: Record<string, { v1_rule?: string }>;
+  unverified: Array<{ id: string; do_not?: string }>;
+};
+
+let cached: Snapshot | undefined;
+
+export function snapshotPath(): string {
+  return path.resolve(here, '../docs/requirements/snapshot.yaml');
+}
+
+export function loadSnapshot(): Snapshot {
+  if (cached) {
+    return cached;
+  }
+  const raw = parse(readFileSync(snapshotPath(), 'utf8')) as Snapshot;
+  if (!raw.snapshot_version || !raw.apple || !raw.google_play) {
+    throw new Error(`Snapshot at ${snapshotPath()} is missing required sections`);
+  }
+  cached = raw;
+  return raw;
+}
+
+export function resetSnapshotCache(): void {
+  cached = undefined;
+}
+
+export function unverifiedIds(snapshot: Snapshot): Set<string> {
+  return new Set(snapshot.unverified.map((item) => item.id));
+}
+
+export function pair(value: number[] | undefined, label: string): [number, number] {
+  const width = value?.[0];
+  const height = value?.[1];
+  if (width === undefined || height === undefined) {
+    throw new Error(`Snapshot is missing a pixel pair for ${label}`);
+  }
+  return [width, height];
+}

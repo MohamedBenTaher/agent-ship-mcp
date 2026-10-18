@@ -1,0 +1,5 @@
+name: both
+description: both
+dependencies:
+  flutter:
+    sdk: flutter
