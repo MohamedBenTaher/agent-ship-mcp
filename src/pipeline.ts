@@ -22,7 +22,8 @@ import {
   type Store,
   sha256,
 } from './domain.js';
-import { workDir } from './home.js';
+import { packetDir, workDir } from './home.js';
+import { LaunchKitRefusal, type LaunchKitResult, writeLaunchKit } from './launch/kit.js';
 import { buildMetadata } from './metadata/build.js';
 import { launchKitAllowed, mapStoreState } from './monitor/machine.js';
 import { sealPacket } from './packet/seal.js';
@@ -503,6 +504,20 @@ export function getPacket(packetId: string): {
     throw new Error(`No packet ${packetId}`);
   }
   return { manifest: loaded.manifest, status: latestStatuses(packetId) };
+}
+
+// A sealed packet is the export source. v1 does not invent an approved status.
+// docs/V1_STATUS.md records how that differs from the spec's approval gate.
+export async function runExportLaunchKit(packetId: string): Promise<LaunchKitResult> {
+  const packet = getPacket(packetId);
+  if (packet.manifest.stage !== 'sealed') {
+    throw new LaunchKitRefusal(packetId, packet.manifest.stage);
+  }
+  return writeLaunchKit({
+    manifest: packet.manifest,
+    status: packet.status,
+    packetDirectory: packetDir(packet.manifest.id),
+  });
 }
 
 export { missingIdentity };

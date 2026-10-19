@@ -156,6 +156,7 @@ async function runProject(client: Client, fixture: string): Promise<Record<strin
       packetId,
     });
     const monitored = await callTool(client, 'monitor', { packetId });
+    const launchKit = await callTool(client, 'export_launch_kit', { packetId });
     const snapshot = loadSnapshot();
     const expected: Record<string, [number, number]> = {
       'apple.iphone': pair(snapshot.implementation_choices.apple_iphone_screenshot_px, 'iphone'),
@@ -220,6 +221,9 @@ async function runProject(client: Client, fixture: string): Promise<Record<strin
       submit: submitted.results,
       monitor: monitored.states,
       explain: explained.translation,
+      launchKit: {
+        files: ((launchKit.files as string[]) ?? []).map((file) => path.basename(file)),
+      },
     };
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -253,13 +257,26 @@ async function main(): Promise<void> {
     await client.connect(transport);
     const listed = await client.listTools();
     const tools = listed.tools.map((tool) => tool.name).sort();
+    if (tools.length !== 14 || !tools.includes('export_launch_kit')) {
+      throw new Error(
+        `expected 14 tools including export_launch_kit, found ${tools.length}: ${tools.join(', ')}`,
+      );
+    }
     const projects = [
       await runProject(client, 'react-native-basic'),
       await runProject(client, 'flutter-basic'),
     ];
+    for (const project of projects) {
+      const files = (project.launchKit as { files?: string[] }).files ?? [];
+      const ready =
+        files.includes('status.md') && files.includes('post.md') && files.includes('preview.gif');
+      if (!ready) {
+        throw new Error(`${String(project.fixture)} launch kit files: ${files.join(', ')}`);
+      }
+    }
     const report = {
       tools,
-      deferred: ['export_launch_kit'],
+      deferred: [],
       projects,
       stderr: stderr.trim(),
     };

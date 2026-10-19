@@ -74,8 +74,7 @@ Implemented:
 - `get_packet`
 - `explain_store_error`
 - `rescue`
-
-Deferred: `export_launch_kit`. Launch Kit is post-approval and is not in this slice.
+- `export_launch_kit`
 
 ## Checks
 
@@ -87,7 +86,7 @@ npm run build
 npm run e2e
 ```
 
-`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, and error translation. `npm run e2e` starts `dist/index.js` over stdio and runs detect → preflight → render → packet against `fixtures/react-native-basic` and `fixtures/flutter-basic`.
+`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, and Launch Kit export. `npm run e2e` starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit against `fixtures/react-native-basic` and `fixtures/flutter-basic`.
 
 ## Pipeline
 
@@ -98,7 +97,7 @@ npm run e2e
 5. **Submit** the sealed packet as a dry-run unless credentials and an explicit live flag are present.
 6. **Monitor** local or mocked status until a terminal state, then translate a rejection into a change list.
 
-Launch Kit runs only after approval. It is not implemented. See [the spec](docs/SPEC.md).
+Launch Kit writes a local folder from a sealed packet: status, before/after images, a preview GIF, and a post draft. It does not contact a store and it does not post. A draft packet is refused. See [the spec](docs/SPEC.md) and the gate note in [v1 status](docs/V1_STATUS.md).
 
 ## Who it is for
 
