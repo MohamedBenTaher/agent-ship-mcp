@@ -1,5 +1,7 @@
 # AgentShipMCP
 
+[![CI](https://github.com/MohamedBenTaher/agent-ship-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/MohamedBenTaher/agent-ship-mcp/actions/workflows/ci.yml)
+
 AgentShipMCP gets one React Native or Flutter app submitted to the App Store and Google Play. The app already exists and already builds. This package prepares the store packet, dry-runs the submission, and watches status through a local state machine.
 
 v1 is a local stdio MCP server. There is no account and no hosted queue. It does not compile, sign, or edit the app.
