@@ -12,7 +12,9 @@ import {
   runExportLaunchKit,
   runMapDifferences,
   runMonitor,
+  runOpenReview,
   runPreflight,
+  runRecordReviewDecision,
   runRenderFeature,
   runRenderScreenshots,
   runRescue,
@@ -222,10 +224,41 @@ export function createServer(): McpServer {
   );
 
   server.registerTool(
+    'open_review',
+    {
+      description:
+        'Write a self-contained review.html for a packet in its directory and return the local path and file:// URL. Drafts are rendered and marked NOT SUBMITTABLE. This does not start a server, open a browser, or contact a store. The page cannot record approval.',
+      inputSchema: z.object({ packetId: z.string() }),
+    },
+    async ({ packetId }) => toolResult(runOpenReview(packetId)),
+  );
+
+  server.registerTool(
+    'record_review_decision',
+    {
+      description:
+        'Record a human approved or rejected decision for one packet content hash. The decision is stored with a timestamp and counts only for that exact hash. A later change to the packet voids it. The file:// review page cannot call this tool.',
+      inputSchema: z.object({
+        packetId: z.string(),
+        decision: z.enum(['approved', 'rejected']),
+        packetHash: z.string().min(1),
+      }),
+    },
+    async (input) =>
+      toolResult(
+        runRecordReviewDecision({
+          packetId: input.packetId,
+          decision: input.decision,
+          packetHash: input.packetHash,
+        }),
+      ),
+  );
+
+  server.registerTool(
     'submit',
     {
       description:
-        'Dry-run a sealed packet by default. This never invents a store acceptance. Live review submission is not performed. Set confirmSubmit only after the user has agreed to send the packet.',
+        'Dry-run a sealed packet by default. A confirmed submit (dryRun false and confirmSubmit true) requires record_review_decision approval for the current packet hash; otherwise the result is needs_human and no store call is made. This never invents a store acceptance.',
       inputSchema: z.object({
         packetId: z.string(),
         stores: z.array(store),

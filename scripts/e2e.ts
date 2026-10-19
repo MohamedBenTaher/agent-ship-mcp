@@ -157,6 +157,7 @@ async function runProject(client: Client, fixture: string): Promise<Record<strin
     });
     const monitored = await callTool(client, 'monitor', { packetId });
     const launchKit = await callTool(client, 'export_launch_kit', { packetId });
+    const review = await callTool(client, 'open_review', { packetId });
     const snapshot = loadSnapshot();
     const expected: Record<string, [number, number]> = {
       'apple.iphone': pair(snapshot.implementation_choices.apple_iphone_screenshot_px, 'iphone'),
@@ -224,11 +225,61 @@ async function runProject(client: Client, fixture: string): Promise<Record<strin
       launchKit: {
         files: ((launchKit.files as string[]) ?? []).map((file) => path.basename(file)),
       },
+      review: await assertReviewPage(fixture, review, {
+        name: chosen?.identity?.displayName ?? '',
+        packetId,
+        stage: manifest.stage ?? '',
+      }),
     };
   } finally {
     await rm(root, { recursive: true, force: true });
     await rm(captures, { recursive: true, force: true });
   }
+}
+
+async function assertReviewPage(
+  fixture: string,
+  review: Record<string, unknown>,
+  expected: { name: string; packetId: string; stage: string },
+): Promise<{ path: string; url: string }> {
+  const reviewPath = typeof review.path === 'string' ? review.path : '';
+  const reviewUrl = typeof review.url === 'string' ? review.url : '';
+  if (!reviewPath.endsWith(`${path.sep}review.html`) && !reviewPath.endsWith('/review.html')) {
+    throw new Error(`${fixture} review path is ${reviewPath}`);
+  }
+  if (!reviewUrl.startsWith('file:')) {
+    throw new Error(`${fixture} review url is not a file:// URL: ${reviewUrl}`);
+  }
+  const html = await readFile(reviewPath, 'utf8');
+  const markers = [
+    'id="risks"',
+    'id="privacy"',
+    'id="approval"',
+    'id="packet-hash"',
+    'record_review_decision',
+    'packetHash',
+    'App Store',
+    'Google Play',
+    'Full description',
+    'Keywords',
+    'Categories',
+    'src="assets/',
+    expected.name,
+    expected.packetId,
+    'shared list',
+  ];
+  for (const marker of markers) {
+    if (!marker || !html.includes(marker)) {
+      throw new Error(`${fixture} review page is missing ${marker}`);
+    }
+  }
+  if (/<(script|link|img)\b[^>]*\b(?:src|href)\s*=\s*["']https?:/i.test(html)) {
+    throw new Error(`${fixture} review page loads a network asset`);
+  }
+  if (expected.stage === 'sealed' && html.includes('NOT SUBMITTABLE')) {
+    throw new Error(`${fixture} sealed review page says NOT SUBMITTABLE`);
+  }
+  return { path: reviewPath, url: reviewUrl };
 }
 
 function summarizeFindings(value: unknown): { blockers: string[]; warnings: string[] } {
@@ -257,10 +308,26 @@ async function main(): Promise<void> {
     await client.connect(transport);
     const listed = await client.listTools();
     const tools = listed.tools.map((tool) => tool.name).sort();
-    if (tools.length !== 14 || !tools.includes('export_launch_kit')) {
-      throw new Error(
-        `expected 14 tools including export_launch_kit, found ${tools.length}: ${tools.join(', ')}`,
-      );
+    const expectedTools = [
+      'build_metadata',
+      'detect_project',
+      'explain_store_error',
+      'export_launch_kit',
+      'extract_design',
+      'get_packet',
+      'map_store_differences',
+      'monitor',
+      'open_review',
+      'preflight',
+      'record_review_decision',
+      'render_feature_graphic',
+      'render_screenshots',
+      'rescue',
+      'seal_packet',
+      'submit',
+    ];
+    if (tools.join(',') !== expectedTools.join(',')) {
+      throw new Error(`expected 16 tools, found ${tools.length}: ${tools.join(', ')}`);
     }
     const projects = [
       await runProject(client, 'react-native-basic'),
