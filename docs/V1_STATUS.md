@@ -6,11 +6,13 @@ Snapshot `2026-10-18.1` is still the only source of sizes, limits, and enums. Pi
 
 ## Shipped path
 
-`detect_project` → `extract_design` → `preflight` → `render_screenshots` → `render_feature_graphic` → `build_metadata` → `map_store_differences` → `seal_packet` → `submit` (dry-run) → `monitor` / `get_packet` / `explain_store_error` / `rescue`.
+`detect_project` → `extract_design` → `preflight` → `render_screenshots` → `render_feature_graphic` → `build_metadata` → `map_store_differences` → `seal_packet` → `submit` (dry-run) → `monitor` / `get_packet` / `explain_store_error` / `rescue` → `export_launch_kit`.
 
 Both React Native and Flutter adapters write the same `Project`. Fixtures live in `fixtures/`. Rendering is satori, then `@resvg/resvg-js`, then sharp. That is the stack in the technical recommendations. It was not swapped.
 
 ## Tools
+
+All fourteen tools in the technical recommendations are registered.
 
 | Tool | v1 |
 | --- | --- |
@@ -27,7 +29,7 @@ Both React Native and Flutter adapters write the same `Project`. Fixtures live i
 | `get_packet` | Read-only. It does not poll. |
 | `explain_store_error` | Implemented. Unknown text stays unknown. |
 | `rescue` | Child packet for metadata rejections. No child for `INVALID_BINARY`. |
-| `export_launch_kit` | Deferred. Launch Kit stays post-approval and is not in this slice. |
+| `export_launch_kit` | Implemented. A sealed packet writes `~/.agentship/packets/<id>/launch-kit/` with `status.md`, `before-after/`, `preview.gif` when at least two screenshot frames exist, `post.md`, and `manifest.json`. A draft returns `launch_kit.not_approved` and writes nothing. No store call and no invented approval. |
 
 ## Dry-run and credentials
 
@@ -52,11 +54,10 @@ There is no Playwright path.
 8. **Feature-graphic safe area.** The center 80% is a heuristic in `src/render/layout.ts` (`FEATURE_GRAPHIC_CENTER_RATIO`). It is not a store measurement.
 9. **`map_store_differences`.** Optional `projectRoot` is extra input so the practices can be saved. The spec input did not include it.
 10. **Monitor wait.** `waitMs` is capped at 30 minutes and the loop runs only when `AGENTSHIP_MOCK_STATES` is set. A wait without credentials cannot spin.
+11. **Launch Kit gate.** SPEC.md exports only when internal status is `approved` or `released`, and returns `launch_kit.not_approved` for every earlier state, including `in_review`. v1 `submit` never records a store acceptance, and this tool does not write one. A packet with `stage: "sealed"` exports. A draft returns `launch_kit.not_approved` and writes nothing. `status.md` says "Approved, not released." when every recorded status is `approved`, "Released." when every recorded status is `released`, and does not use those labels when no approval is recorded. Source captures are not stored on the packet, so `before-after/` copies the rendered assets in packet order and names the capture id. The tool result adds `manifest` next to the spec's `dir` and `files`. Listing copy and the local checklist live in `status.md`. The spec did not define separate files for them. `preview.gif` holds each frame for 1 second, keeps the long side at or under 1200 px, and stays under 15 MB. That cap is stated in `status.md`.
 
 ## Still out of scope
 
 Real credential-based submission stays deferred. `submit` does not create an Apple version, does not submit a review, and does not open a Play edit. Missing store credentials return `needs_human` with `executed: []`. A dry-run of an already submittable packet returns `sealed` and does not call a store.
 
-`export_launch_kit` stays deferred. Launch Kit remains post-approval and is not in this slice.
-
-Hosted watcher, Postgres, Redis, browser submission, promising a review outcome, and any store write that is not the disarmed Apple GET above are also out of scope.
+Hosted watcher, Postgres, Redis, browser submission, promising a review outcome, and any store write that is not the disarmed Apple GET above are also out of scope. The Launch Kit export does not submit, post, or mark a packet approved.

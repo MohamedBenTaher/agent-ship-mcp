@@ -2,12 +2,14 @@ import { createRequire } from 'node:module';
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import type { DataPractice, Store } from './domain.js';
+import { LaunchKitRefusal } from './launch/kit.js';
 import {
   detectProject,
   extractProjectDesign,
   getPacket,
   runBuildMetadata,
   runExplain,
+  runExportLaunchKit,
   runMapDifferences,
   runMonitor,
   runPreflight,
@@ -315,6 +317,25 @@ export function createServer(): McpServer {
       }),
     },
     async (input) => toolResult(await runRescue(input)),
+  );
+
+  server.registerTool(
+    'export_launch_kit',
+    {
+      description:
+        'Export a local Launch Kit from a sealed packet: status, before/after images, a preview GIF, and a post draft. A draft is refused and nothing is written. This does not contact a store, does not post, and does not mark the packet approved.',
+      inputSchema: z.object({ packetId: z.string() }),
+    },
+    async ({ packetId }) => {
+      try {
+        return toolResult(await runExportLaunchKit(packetId));
+      } catch (error) {
+        if (error instanceof LaunchKitRefusal) {
+          return toolResult({ error: error.code, message: error.message }, true);
+        }
+        throw error;
+      }
+    },
   );
 
   return server;

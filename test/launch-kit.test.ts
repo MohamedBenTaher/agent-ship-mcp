@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import sharp from 'sharp';
+import { LaunchKitRefusal, writeLaunchKit } from '../src/launch/kit.js';
+import {
+  detectProject,
+  getPacket,
+  runBuildMetadata,
+  runExportLaunchKit,
+  runPreflight,
+  runRenderFeature,
+  runRenderScreenshots,
+  runSeal,
+} from '../src/pipeline.js';
+import { cleanup, stageFixture, useHome, writeCapture } from './helpers.js';
+
+const GIF_BYTE_LIMIT = 15 * 1024 * 1024;
+
+describe('export_launch_kit', () => {
+  let home = '';
+  const dirs: string[] = [];
+
+  beforeEach(async () => {
+    home = await useHome();
+    dirs.push(home);
+  });
+
+  afterEach(async () => {
+    await cleanup(...dirs);
+    dirs.length = 0;
+  });
+
+  it('exports a complete kit and manifest from a sealed packet', async () => {
+    const root = await stageFixture('react-native-basic');
+    dirs.push(root);
+    const captures = await mkdtemp(path.join(tmpdir(), 'launch-captures-'));
+    dirs.push(captures);
+    await writeCapture(path.join(captures, 'one.png'), 900, 1600);
+    await writeCapture(path.join(captures, 'two.png'), 900, 1600);
+    await detectProject(root);
+    await runRenderScreenshots({
+      projectRoot: root,
+      stores: ['apple', 'google'],
+      captures: [
+        { id: 'list', path: path.join(captures, 'one.png'), locale: 'en-US' },
+        { id: 'detail', path: path.join(captures, 'two.png'), locale: 'en-US' },
+      ],
+      captions: [
+        {
+          captureId: 'list',
+          locale: 'en-US',
+          headline: 'The shared list',
+          subhead: 'What the household needs',
+        },
+        {
+          captureId: 'detail',
+          locale: 'en-US',
+          headline: 'One item',
+          subhead: 'Checked off together',
+        },
+      ],
+    });
+    await runRenderFeature({
+      projectRoot: root,
+      locale: 'en-US',
+      headline: 'Harbor',
+      subhead: 'A shared shopping list',
+    });
+    await runBuildMetadata({
+      projectRoot: root,
+      locales: ['en-US'],
+      stores: ['apple', 'google'],
+    });
+    const gate = await runPreflight({
+      projectRoot: root,
+      stores: ['apple', 'google'],
+      locales: ['en-US'],
+    });
+    const sealed = await runSeal({
+      projectRoot: root,
+      stores: ['apple', 'google'],
+      locales: ['en-US'],
+      confirmCopy: true,
+      confirmPrivacy: true,
+      requiresLogin: false,
+      reviewContact: { name: 'Ada', email: 'ada@example.com', phone: '+14155550100' },
+      acknowledgeWarningIds: gate.findings
+        .filter((item) => item.severity === 'warning')
+        .map((item) => item.id),
+    });
+    assert.equal(sealed.manifest?.stage, 'sealed');
+    assert.ok(sealed.packetId);
+    assert.ok(sealed.dir);
+    assert.ok(sealed.manifest);
+
+    const result = await runExportLaunchKit(sealed.packetId);
+    assert.equal(result.dir, path.join(sealed.dir, 'launch-kit'));
+    assert.equal(result.manifest.packetId, sealed.packetId);
+    assert.equal(result.manifest.stage, 'sealed');
+    assert.equal(result.manifest.appName, 'Harbor');
+    assert.equal(result.manifest.version, '1.4.0');
+    assert.match(result.manifest.stateLabel, /No store approval is recorded/);
+    assert.deepEqual(result.manifest.omitted, []);
+    assert.deepEqual(
+      result.files.map((file) => path.relative(result.dir, file)).sort(),
+      result.manifest.files.map((file) => file.path).sort(),
+    );
+    for (const file of result.files) {
+      assert.equal(existsSync(file), true);
+    }
+    const onDisk = JSON.parse(readFileSync(path.join(result.dir, 'manifest.json'), 'utf8')) as {
+      packetId: string;
+    };
+    assert.equal(onDisk.packetId, sealed.packetId);
+    assert.equal(JSON.stringify(onDisk).includes(root), false);
+
+    const pngs = result.files.filter((file) => file.includes(`${path.sep}before-after${path.sep}`));
+    assert.equal(pngs.length, sealed.manifest.assets.length);
+    assert.equal(
+      pngs.some((file) => path.basename(file).includes('play-feature_graphic')),
+      true,
+    );
+
+    const status = readFileSync(path.join(result.dir, 'status.md'), 'utf8');
+    assert.match(status, /Harbor/);
+    assert.match(status, /1\.4\.0/);
+    assert.match(status, new RegExp(sealed.packetId));
+    assert.match(status, /apple, google/);
+    assert.match(status, /No store approval is recorded/);
+    assert.match(status, /15 MB/);
+    assert.match(status, /## Listing/);
+    assert.match(status, /## Checklist/);
+    assert.match(status, /^- State: Sealed\. No store approval is recorded\./m);
+    assert.equal(/Approved, not released/.test(status), false);
+
+    const post = readFileSync(path.join(result.dir, 'post.md'), 'utf8');
+    assert.match(post, /Harbor 1\.4\.0/);
+    assert.match(post, /shared list/);
+    assert.match(post, /It was not posted/);
+    assert.equal(/#1|downloads|five stars|best app/i.test(post), false);
+
+    const gifPath = path.join(result.dir, 'preview.gif');
+    const gif = await sharp(gifPath, { animated: true }).metadata();
+    assert.equal(gif.format, 'gif');
+    assert.ok((gif.pages ?? 0) >= 2);
+    assert.ok((gif.width ?? 0) <= 1200);
+    assert.ok((gif.pageHeight ?? 0) <= 1200);
+    assert.ok((gif.delay ?? [1000]).every((value) => value === 1000));
+    assert.ok(statSync(gifPath).size < GIF_BYTE_LIMIT);
+    assert.deepEqual(getPacket(sealed.packetId).status, []);
+
+    const oneFrame = await writeLaunchKit({
+      manifest: {
+        ...sealed.manifest,
+        assets: sealed.manifest.assets.filter((asset) => asset.slot === 'apple.iphone').slice(0, 1),
+      },
+      status: [],
+      packetDirectory: sealed.dir,
+    });
+    assert.equal(
+      oneFrame.files.some((file) => file.endsWith('preview.gif')),
+      false,
+    );
+    assert.equal(existsSync(path.join(oneFrame.dir, 'preview.gif')), false);
+    assert.equal(oneFrame.manifest.omitted[0]?.path, 'preview.gif');
+    const omittedStatus = readFileSync(path.join(oneFrame.dir, 'status.md'), 'utf8');
+    assert.match(omittedStatus, /fewer than two screenshot frames/);
+  });
+
+  it('refuses a draft packet and writes nothing', async () => {
+    const root = await stageFixture('react-native-basic');
+    dirs.push(root);
+    await detectProject(root);
+    const drafted = await runSeal({
+      projectRoot: root,
+      stores: ['apple', 'google'],
+      locales: ['en-US'],
+      confirmCopy: false,
+      confirmPrivacy: false,
+      requiresLogin: false,
+    });
+    assert.equal(drafted.manifest?.stage, 'draft');
+    assert.ok(drafted.packetId);
+    await assert.rejects(
+      () => runExportLaunchKit(drafted.packetId ?? ''),
+      (error: unknown) => {
+        assert.ok(error instanceof LaunchKitRefusal);
+        assert.equal(error.code, 'launch_kit.not_approved');
+        assert.match(error.message, /sealed packet/);
+        assert.match(error.message, /seal_packet/);
+        assert.match(error.message, /wrote nothing/);
+        return true;
+      },
+    );
+    assert.equal(existsSync(path.join(drafted.dir ?? '', 'launch-kit')), false);
+    assert.equal(getPacket(drafted.packetId).manifest.stage, 'draft');
+  });
+
+  it('errors cleanly when the packet id is missing', async () => {
+    await assert.rejects(() => runExportLaunchKit('missing-packet'), /No packet missing-packet/);
+    assert.equal(existsSync(path.join(home, 'packets', 'missing-packet')), false);
+  });
+});
