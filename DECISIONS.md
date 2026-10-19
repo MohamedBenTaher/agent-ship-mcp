@@ -4,17 +4,19 @@ These decisions are closed for v1. Reopen one by editing this file and the spec 
 
 Each item states the choice and why the rejected alternative loses.
 
-## 1. This repo is the spec
+v1 of the server now lives in this repository, next to the spec. Where the code and a closed decision disagree, the difference is written in [docs/V1_STATUS.md](docs/V1_STATUS.md). Decisions 1, 2, and 14 below are updated to match that.
 
-The repository holds the contract an engineer builds from. It does not contain an MCP server, a scaffold, or a mocked store client. A fake server would look like progress and would disagree with the spec within a week.
+## 1. Spec and server live in this repo
 
-Product contract: [docs/SPEC.md](docs/SPEC.md). Build contract: [docs/TECHNICAL_RECOMMENDATIONS.md](docs/TECHNICAL_RECOMMENDATIONS.md).
+The repository holds the product contract and the v1 server that implements it. The spec files stay the contract. The server is `src/`, not a mocked store that pretends a review was accepted.
+
+Product contract: [docs/SPEC.md](docs/SPEC.md). Build contract: [docs/TECHNICAL_RECOMMENDATIONS.md](docs/TECHNICAL_RECOMMENDATIONS.md). What shipped: [docs/V1_STATUS.md](docs/V1_STATUS.md).
 
 ## 2. MCP-first, one `npx` install, no signup
 
 The user already has Cursor or Claude Code. v1 is a stdio MCP server those clients launch. A website with an account would add a second product and a credential the store APIs do not require.
 
-Distribution target: `npx -y agentship-mcp`. That package is not this repo. There is no `package.json` here on purpose.
+Distribution target: `npx -y agentship-mcp`, from the `agentship-mcp` bin in `package.json`. Until the package is published, run the local build described in [README.md](README.md). There is no account and no hosted queue.
 
 ## 3. Local-first
 
@@ -80,7 +82,7 @@ Sizes, character limits, enums, and known API gaps live in [docs/requirements/sn
 
 Code loads the snapshot. Prose quotes it. A checker that encodes a pixel size from memory is a bug. `UNVERIFIED` items may warn. They may not block a submission.
 
-The privacy data-type crosswalk is deliberately incomplete in this repo. Completing it is an implementation milestone, done by importing the official lists and reviewing each row. A half-invented crosswalk would be worse than a gap.
+The privacy data-type crosswalk lives in the snapshot `data_type_map`. Rows are taken from the Apple privacy details page and the Play Data safety page. A pairing whose definitions do not match, or a type that exists on only one store, stays `status: unverified` and must not block sealing. Play question ids that were not in the fetched sample CSV are not invented. See [docs/V1_STATUS.md](docs/V1_STATUS.md).
 
 ## 13. MIT is the placeholder license
 
@@ -90,11 +92,11 @@ This is a placeholder. Replace it before a commercial or source-available releas
 
 ## 14. Secrets are user-supplied API credentials, encrypted locally
 
-v1 accepts an App Store Connect API key (issuer id, key id, `.p8`) and a Google Play service-account JSON. They are encrypted at rest with AES-256-GCM. The data key is a file in `~/.agentship` with mode `0600`. The directory is mode `0700`.
+v1 accepts an App Store Connect API key (issuer id, key id, `.p8`) and a Google Play service-account JSON. The shipped server does not copy those files into SQLite or into a packet. It reads `AGENTSHIP_APPLE_KEY_ID`, `AGENTSHIP_APPLE_ISSUER_ID`, `AGENTSHIP_APPLE_KEY_PATH`, and `AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH` from the environment. `~/.agentship` is still mode `0700` and holds the database and packet files. The AES-256-GCM vault described in the first draft of this decision is not built. See [docs/V1_STATUS.md](docs/V1_STATUS.md).
 
-v1 does not store an Apple ID password or a Google account password. v1 does not integrate OS keychains, because the native modules that do that fight `npx` installs. The threat model is accidental commit and casual disk read. It is not a stolen unlocked laptop: the key sits next to the database. Say that in the tool's own docs when the package exists.
+v1 does not store an Apple ID password or a Google account password. v1 does not integrate OS keychains, because the native modules that do that fight `npx` installs. The threat model is accidental commit and casual disk read. A process that can read the environment can read the key files.
 
-Review-demo passwords are store metadata, not platform credentials. They are encrypted in the packet and redacted from exports unless the export explicitly asks for secrets.
+Review-demo passwords are store metadata, not platform credentials. The packet writes `[redacted]` in `review-contact.json` and omits the password from the hashed manifest.
 
 ## 15. Packets are immutable and content-addressed
 

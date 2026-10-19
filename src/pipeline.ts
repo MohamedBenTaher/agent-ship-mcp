@@ -1,0 +1,508 @@
+import path from 'node:path';
+import {
+  appendStatus,
+  latestStatuses,
+  loadPacket,
+  loadWork,
+  saveAttempt,
+  savePacket,
+  saveWork,
+  statusCount,
+} from './db.js';
+import { extractDesign } from './design/tokens.js';
+import {
+  type Asset,
+  blockers,
+  type DataPractice,
+  type Finding,
+  type InternalStatus,
+  type MetadataDraft,
+  type PacketManifest,
+  type Project,
+  type Store,
+  sha256,
+} from './domain.js';
+import { workDir } from './home.js';
+import { buildMetadata } from './metadata/build.js';
+import { launchKitAllowed, mapStoreState } from './monitor/machine.js';
+import { sealPacket } from './packet/seal.js';
+import { preflight } from './preflight/run.js';
+import { projectPrivacy } from './privacy/project.js';
+import { discover, missingIdentity, projectKey, readProject } from './project/read.js';
+import {
+  type CaptionInput,
+  type CaptureInput,
+  renderFeatureGraphic,
+  renderScreenshots,
+} from './render/render.js';
+import {
+  appleCredsFromEnv,
+  planFor,
+  playCredsFromEnv,
+  readAppleApp,
+  requestHash,
+} from './stores/clients.js';
+import { explainStoreError, rescueAllowed, type Translation } from './translate/translate.js';
+
+const RESCUE_LIMIT = 4;
+
+export async function detectProject(projectRoot: string): Promise<{
+  candidates: Array<{ root: string; framework: Project['framework'] }>;
+  chosen?: Project;
+  findings: Finding[];
+}> {
+  const discovered = discover(projectRoot);
+  const findings = [...discovered.findings];
+  if (discovered.hits.length === 0) {
+    findings.push({
+      id: 'project.root.missing',
+      severity: 'blocker',
+      store: 'project',
+      stage: 'detect',
+      message: 'No React Native or Flutter app was found.',
+      fix: 'Point projectRoot at the app, or at a repo whose apps/ or packages/ directory contains one.',
+    });
+    return { candidates: [], findings };
+  }
+  if (discovered.hits.length > 1 || (discovered.hits[0]?.frameworks.length ?? 0) > 1) {
+    const candidates = discovered.hits.flatMap((hit) =>
+      hit.frameworks.map((framework) => ({ root: hit.root, framework })),
+    );
+    findings.push({
+      id: 'project.framework.ambiguous',
+      severity: 'blocker',
+      store: 'project',
+      stage: 'detect',
+      message: 'More than one app or framework matched. Pick one root.',
+      fix: 'Pass the directory of a single React Native or Flutter app.',
+    });
+    return { candidates, findings };
+  }
+  const hit = discovered.hits[0];
+  const framework = hit?.frameworks[0];
+  if (!hit || !framework) {
+    return { candidates: [], findings };
+  }
+  const read = readProject(hit.root, framework);
+  const design = await extractDesign(read.project);
+  const project = { ...read.project, design: design.tokens };
+  findings.push(...read.findings, ...design.findings);
+  const key = projectKey(project.root);
+  saveWork(key, 'project', project);
+  return { candidates: [{ root: project.root, framework }], chosen: project, findings };
+}
+
+export async function extractProjectDesign(
+  projectRoot: string,
+  backgroundPath?: string,
+): Promise<{ tokens: Project['design']; filesRead: string[]; findings: Finding[] }> {
+  const project = await requireProject(projectRoot);
+  const design = await extractDesign(project, backgroundPath);
+  const next = { ...project, design: design.tokens };
+  saveWork(projectKey(project.root), 'project', next);
+  return design;
+}
+
+export async function runPreflight(input: {
+  projectRoot: string;
+  stores: Store[];
+  locales: string[];
+}): Promise<{ ok: boolean; findings: Finding[] }> {
+  const project = await requireProject(input.projectRoot);
+  const key = projectKey(project.root);
+  const drafts = loadWork<MetadataDraft[]>(key, 'drafts');
+  const assets = loadWork<Asset[]>(key, 'assets');
+  return preflight({
+    project,
+    stores: input.stores,
+    drafts,
+    assets,
+  });
+}
+
+export async function runRenderScreenshots(input: {
+  projectRoot: string;
+  stores: Store[];
+  captures: CaptureInput[];
+  captions: CaptionInput[];
+}): Promise<{ assets: Asset[]; findings: Finding[] }> {
+  const project = await requireProject(input.projectRoot);
+  const key = projectKey(project.root);
+  const rendered = await renderScreenshots({
+    ...input,
+    project,
+    outputDir: path.join(workDir(key), 'rendered'),
+  });
+  const previous = loadWork<Asset[]>(key, 'assets') ?? [];
+  const kept = previous.filter((asset) => asset.slot === 'play.feature_graphic');
+  saveWork(key, 'assets', [...kept, ...rendered.assets]);
+  return rendered;
+}
+
+export async function runRenderFeature(input: {
+  projectRoot: string;
+  locale: string;
+  headline: string;
+  subhead?: string;
+}): Promise<{ asset?: Asset; findings: Finding[] }> {
+  const project = await requireProject(input.projectRoot);
+  const key = projectKey(project.root);
+  const rendered = await renderFeatureGraphic({
+    ...input,
+    project,
+    outputDir: path.join(workDir(key), 'rendered'),
+  });
+  const previous = loadWork<Asset[]>(key, 'assets') ?? [];
+  const kept = previous.filter((asset) => asset.slot !== 'play.feature_graphic');
+  saveWork(key, 'assets', rendered.asset ? [...kept, rendered.asset] : kept);
+  return rendered;
+}
+
+export async function runBuildMetadata(input: {
+  projectRoot: string;
+  locales: string[];
+  stores: Store[];
+  sourceText?: string;
+}): Promise<{ drafts: MetadataDraft[]; findings: Finding[] }> {
+  const project = await requireProject(input.projectRoot);
+  const built = buildMetadata({ project, ...input });
+  saveWork(projectKey(project.root), 'drafts', built.drafts);
+  const checked = await preflight({
+    project,
+    stores: input.stores,
+    drafts: built.drafts,
+  });
+  const findings = checked.findings.filter((item) => item.stage === 'metadata');
+  return { drafts: built.drafts, findings };
+}
+
+export function runMapDifferences(input: {
+  practices: DataPractice[];
+  encryptionInTransit?: boolean;
+  deletionMechanism?: boolean;
+  projectRoot?: string;
+}): ReturnType<typeof projectPrivacy> {
+  const mapped = projectPrivacy(input);
+  if (input.projectRoot) {
+    saveWork(projectKey(path.resolve(input.projectRoot)), 'practices', input.practices);
+  }
+  return mapped;
+}
+
+export async function runSeal(input: {
+  projectRoot: string;
+  stores: Store[];
+  locales: string[];
+  confirmCopy: boolean;
+  confirmPrivacy: boolean;
+  requiresLogin: boolean;
+  reviewContact?: { name: string; email: string; phone: string; notes?: string };
+  demoAccount?: { username: string; password: string };
+  acknowledgeWarningIds?: string[];
+  parentPacketId?: string;
+}): Promise<{ packetId?: string; dir?: string; manifest?: PacketManifest; findings: Finding[] }> {
+  const project = await requireProject(input.projectRoot);
+  const key = projectKey(project.root);
+  const drafts = loadWork<MetadataDraft[]>(key, 'drafts') ?? [];
+  const assets = loadWork<Asset[]>(key, 'assets') ?? [];
+  const practices = loadWork<DataPractice[]>(key, 'practices') ?? [];
+  const parent = input.parentPacketId ? loadPacket(input.parentPacketId)?.manifest : undefined;
+  const sealed = await sealPacket({
+    project,
+    projectKey: key,
+    stores: input.stores,
+    locales: input.locales,
+    drafts,
+    assets,
+    practices,
+    confirmCopy: input.confirmCopy,
+    confirmPrivacy: input.confirmPrivacy,
+    requiresLogin: input.requiresLogin,
+    reviewContact: input.reviewContact,
+    demoAccount: input.demoAccount,
+    acknowledgeWarningIds: input.acknowledgeWarningIds,
+    parent,
+  });
+  savePacket(key, sealed.manifest);
+  return {
+    packetId: sealed.manifest.id,
+    dir: sealed.dir,
+    manifest: sealed.manifest,
+    findings: sealed.findings,
+  };
+}
+
+export async function runSubmit(input: {
+  packetId: string;
+  stores: Store[];
+  dryRun: boolean;
+  confirmSubmit: boolean;
+  release: 'manual' | 'automatic';
+}): Promise<{
+  results: Array<{
+    store: Store;
+    status: InternalStatus;
+    remoteIds: Record<string, string>;
+    manualSteps: Array<{ title: string; detail: string }>;
+    credentials: 'present' | 'missing';
+    dryRun: boolean;
+    submittable: boolean;
+  }>;
+}> {
+  const loaded = loadPacket(input.packetId);
+  if (!loaded) {
+    throw new Error(`No packet ${input.packetId}`);
+  }
+  const results = [];
+  for (const store of input.stores) {
+    const plan = planFor(loaded.manifest, store);
+    const key = input.dryRun ? `${input.packetId}:${store}:dry` : `${input.packetId}:${store}`;
+    const manualSteps = manualStepsFor(loaded.manifest, store, plan.credentials);
+    let status: InternalStatus = 'needs_human';
+    const executed: string[] = [];
+    if (!loaded.manifest.submittable || blockers(loaded.manifest.preflight).length > 0) {
+      status = 'needs_human';
+    } else if (input.dryRun || !input.confirmSubmit) {
+      status = 'sealed';
+    } else if (plan.credentials === 'missing') {
+      status = 'needs_human';
+      manualSteps.unshift({
+        title: 'Credentials needed',
+        detail:
+          store === 'apple'
+            ? 'Set AGENTSHIP_APPLE_KEY_ID, AGENTSHIP_APPLE_ISSUER_ID, and AGENTSHIP_APPLE_KEY_PATH. No Apple ID password is accepted.'
+            : 'Set AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH. No Google account password is accepted.',
+      });
+    } else if (process.env.AGENTSHIP_ALLOW_LIVE_WRITE !== '1') {
+      status = 'needs_human';
+      manualSteps.unshift({
+        title: 'Dry-run only',
+        detail:
+          'Credentials are present. v1 does not send a review submission unless AGENTSHIP_ALLOW_LIVE_WRITE=1, and even then it only verifies the Apple app record with a GET.',
+      });
+    } else if (store === 'apple') {
+      const bundle =
+        (loaded.manifest.project.identity as { ios?: { bundleId?: string } } | undefined)?.ios
+          ?.bundleId ?? '';
+      const response = await readAppleApp(bundle);
+      executed.push('GET /v1/apps');
+      status = response.status >= 200 && response.status < 300 ? 'needs_human' : 'failed_retryable';
+      manualSteps.unshift({
+        title: 'Read completed',
+        detail: `App Store Connect responded HTTP ${response.status}. No version was created and no review was submitted.`,
+      });
+    } else {
+      status = 'needs_human';
+      manualSteps.unshift({
+        title: 'Play write not sent',
+        detail:
+          'Opening a Play edit is a write. v1 leaves that call unwired in the default submit path so a credential cannot create an edit by surprise.',
+      });
+    }
+    saveAttempt({
+      key,
+      packetId: input.packetId,
+      store,
+      dryRun: input.dryRun || !input.confirmSubmit,
+      status,
+      requestHash: requestHash(plan),
+      responseHash: sha256(status),
+      remoteIds: {},
+    });
+    results.push({
+      store,
+      status,
+      remoteIds: {},
+      manualSteps,
+      credentials: plan.credentials,
+      dryRun: input.dryRun || !input.confirmSubmit,
+      submittable: loaded.manifest.submittable,
+      executed,
+      notExecuted: plan.notExecuted,
+      requests: plan.requests,
+      release: input.release,
+    });
+  }
+  return { results };
+}
+
+export function runMonitor(packetId: string): {
+  states: Array<{
+    store: Store;
+    internal: InternalStatus;
+    raw: string;
+    changed: boolean;
+    terminal: boolean;
+    credentialsNeeded: boolean;
+    launchKit: boolean;
+  }>;
+} {
+  const loaded = loadPacket(packetId);
+  if (!loaded) {
+    throw new Error(`No packet ${packetId}`);
+  }
+  const states = [];
+  for (const store of loaded.manifest.stores) {
+    const script = process.env.AGENTSHIP_MOCK_STATES;
+    const credentialsNeeded = store === 'apple' ? !appleCredsFromEnv() : !playCredsFromEnv();
+    let raw = 'local';
+    let source: 'mock' | 'local' = 'local';
+    if (script) {
+      const sequence = script
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0);
+      const index = Math.min(statusCount(packetId, store), Math.max(sequence.length - 1, 0));
+      raw = sequence[index] ?? 'local';
+      source = 'mock';
+    }
+    const internal =
+      source === 'mock' ? mapStoreState(store, raw) : credentialsNeeded ? 'needs_human' : 'unknown';
+    const changed = appendStatus({
+      packetId,
+      store,
+      internal,
+      raw,
+      payloadHash: sha256(`${store}:${raw}:${internal}`),
+    });
+    states.push({
+      store,
+      internal,
+      raw,
+      changed,
+      terminal:
+        internal === 'released' || internal === 'rejected' || internal === 'metadata_rejected',
+      credentialsNeeded: source === 'local' && credentialsNeeded,
+      launchKit: launchKitAllowed(internal),
+    });
+  }
+  return { states };
+}
+
+export function runExplain(input: { store: Store; rawText: string; code?: string }): {
+  translation: Translation;
+} {
+  return { translation: explainStoreError(input) };
+}
+
+export async function runRescue(input: {
+  packetId: string;
+  store: Store;
+  rawText: string;
+  confirmCopy: boolean;
+  confirmPrivacy: boolean;
+}): Promise<{ packetId?: string; stopped?: { reason: string; translation: Translation } }> {
+  const loaded = loadPacket(input.packetId);
+  if (!loaded) {
+    throw new Error(`No packet ${input.packetId}`);
+  }
+  const translation = explainStoreError({ store: input.store, rawText: input.rawText });
+  if (loaded.manifest.revision >= RESCUE_LIMIT) {
+    return { stopped: { reason: 'rescue.limit', translation } };
+  }
+  if (!rescueAllowed(translation)) {
+    return {
+      stopped: {
+        reason: 'The rejection needs a new build or a person. No child packet was created.',
+        translation,
+      },
+    };
+  }
+  if (!input.confirmCopy || !input.confirmPrivacy) {
+    return {
+      stopped: {
+        reason: 'Confirm the revised copy and privacy answers before rescue writes a child.',
+        translation,
+      },
+    };
+  }
+  const project = loadWork<Project>(loaded.projectKey, 'project');
+  if (!project) {
+    return {
+      stopped: { reason: 'The project work directory for this packet is gone.', translation },
+    };
+  }
+  const key = loaded.projectKey;
+  const drafts = (loadWork<MetadataDraft[]>(key, 'drafts') ?? []).map((draft) =>
+    draft.store === input.store
+      ? { ...draft, fields: { ...draft.fields, rescueNote: translation.summary } }
+      : draft,
+  );
+  const assets = loadWork<Asset[]>(key, 'assets') ?? [];
+  const sealed = await sealPacket({
+    project,
+    projectKey: key,
+    stores: loaded.manifest.stores,
+    locales: loaded.manifest.locales,
+    drafts,
+    assets,
+    confirmCopy: true,
+    confirmPrivacy: true,
+    requiresLogin: loaded.manifest.requiresLogin,
+    parent: loaded.manifest,
+  });
+  savePacket(key, sealed.manifest);
+  return { packetId: sealed.manifest.id };
+}
+
+async function requireProject(projectRoot: string): Promise<Project> {
+  const key = projectKey(path.resolve(projectRoot));
+  const saved = loadWork<Project>(key, 'project');
+  if (saved) {
+    return saved;
+  }
+  const detected = await detectProject(projectRoot);
+  if (!detected.chosen) {
+    throw new Error('Project could not be detected');
+  }
+  return detected.chosen;
+}
+
+function manualStepsFor(
+  manifest: PacketManifest,
+  store: Store,
+  credentials: 'present' | 'missing',
+): Array<{ title: string; detail: string }> {
+  const steps: Array<{ title: string; detail: string }> = [];
+  if (credentials === 'missing') {
+    steps.push({
+      title: 'Credentials needed',
+      detail:
+        'Dry-run can build the packet. A live store call needs an API key or service account on disk, passed by environment path.',
+    });
+  }
+  for (const item of manifest.preflight.filter(
+    (finding) =>
+      finding.severity === 'blocker' &&
+      (finding.store === store || finding.store === 'both' || finding.store === 'project'),
+  )) {
+    steps.push({ title: item.id, detail: item.fix });
+  }
+  if (store === 'apple') {
+    steps.push({
+      title: 'App record',
+      detail:
+        'Create the App Store Connect app record in the website if it does not exist. POST /v1/apps is unverified.',
+    });
+  } else {
+    steps.push({
+      title: 'First binary',
+      detail:
+        'Upload at least one app bundle in Play Console before the edits API will accept changes.',
+    });
+  }
+  return steps;
+}
+
+export function getPacket(packetId: string): {
+  manifest: PacketManifest;
+  status: Array<{ store: string; internal: string; raw: string }>;
+} {
+  const loaded = loadPacket(packetId);
+  if (!loaded) {
+    throw new Error(`No packet ${packetId}`);
+  }
+  return { manifest: loaded.manifest, status: latestStatuses(packetId) };
+}
+
+export { missingIdentity };

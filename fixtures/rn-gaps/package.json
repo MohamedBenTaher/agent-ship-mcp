@@ -1,0 +1,7 @@
+{
+  "name": "gaps",
+  "dependencies": {
+    "expo-camera": "16.0.0",
+    "react-native": "0.76.0"
+  }
+}

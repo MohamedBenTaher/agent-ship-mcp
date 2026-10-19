@@ -1,0 +1,268 @@
+import { chmodSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import type { PacketManifest } from './domain.js';
+import { dbPath } from './home.js';
+
+const SCHEMA = `
+create table if not exists projects (
+  project_key text primary key,
+  framework text not null,
+  display_name text not null,
+  updated_at text not null,
+  project_json text not null
+);
+create table if not exists work_items (
+  project_key text not null,
+  kind text not null,
+  payload_json text not null,
+  updated_at text not null,
+  primary key (project_key, kind)
+);
+create table if not exists packets (
+  id text primary key,
+  parent_id text,
+  project_key text not null,
+  schema_version text not null,
+  snapshot_version text not null,
+  manifest_json text not null,
+  manifest_hash text not null,
+  created_at text not null
+);
+create table if not exists findings (
+  packet_id text not null,
+  finding_id text not null,
+  severity text not null,
+  payload_json text not null,
+  primary key (packet_id, finding_id)
+);
+create table if not exists attempts (
+  idempotency_key text primary key,
+  packet_id text not null,
+  store text not null,
+  dry_run integer not null,
+  remote_ids_json text not null,
+  request_hash text,
+  response_hash text,
+  status text not null,
+  created_at text not null,
+  updated_at text not null
+);
+create table if not exists status_events (
+  id integer primary key,
+  packet_id text not null,
+  store text not null,
+  internal_status text not null,
+  raw_status text not null,
+  payload_hash text not null,
+  created_at text not null
+);
+`;
+
+export function withDb<T>(fn: (db: DatabaseSync) => T): T {
+  const file = dbPath();
+  const db = new DatabaseSync(file);
+  try {
+    chmodSync(file, 0o600);
+  } catch {
+    // Mode bits are best-effort outside POSIX.
+  }
+  db.exec(SCHEMA);
+  try {
+    return fn(db);
+  } finally {
+    db.close();
+  }
+}
+
+export function saveWork(projectKey: string, kind: string, payload: unknown): void {
+  withDb((db) => {
+    db.prepare(
+      `insert into work_items (project_key, kind, payload_json, updated_at)
+       values (?, ?, ?, ?)
+       on conflict(project_key, kind) do update set
+         payload_json = excluded.payload_json,
+         updated_at = excluded.updated_at`,
+    ).run(projectKey, kind, JSON.stringify(payload), new Date().toISOString());
+  });
+}
+
+export function savePacket(projectKey: string, manifest: PacketManifest): void {
+  withDb((db) => {
+    db.prepare(
+      `insert into packets (id, parent_id, project_key, schema_version, snapshot_version, manifest_json, manifest_hash, created_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?)
+       on conflict(id) do nothing`,
+    ).run(
+      manifest.id,
+      manifest.parentId ?? null,
+      projectKey,
+      manifest.schemaVersion,
+      manifest.snapshotVersion,
+      JSON.stringify(manifest),
+      manifest.id,
+      manifest.createdAt,
+    );
+    const insertFinding = db.prepare(
+      `insert into findings (packet_id, finding_id, severity, payload_json)
+       values (?, ?, ?, ?)
+       on conflict(packet_id, finding_id) do update set payload_json = excluded.payload_json`,
+    );
+    for (const item of manifest.preflight) {
+      insertFinding.run(manifest.id, item.id, item.severity, JSON.stringify(item));
+    }
+  });
+}
+
+export function loadPacket(
+  id: string,
+): { projectKey: string; manifest: PacketManifest } | undefined {
+  return withDb((db) => {
+    const row = db.prepare('select project_key, manifest_json from packets where id = ?').get(id) as
+      | { project_key: string; manifest_json: string }
+      | undefined;
+    if (!row) {
+      return undefined;
+    }
+    return {
+      projectKey: row.project_key,
+      manifest: JSON.parse(row.manifest_json) as PacketManifest,
+    };
+  });
+}
+
+export function countChildren(packetId: string): number {
+  return withDb((db) => {
+    let count = 0;
+    let current = packetId;
+    while (true) {
+      const row = db.prepare('select id from packets where parent_id = ?').get(current) as
+        | { id: string }
+        | undefined;
+      if (!row) {
+        return count;
+      }
+      count += 1;
+      current = row.id;
+    }
+  });
+}
+
+export function saveAttempt(input: {
+  key: string;
+  packetId: string;
+  store: string;
+  dryRun: boolean;
+  status: string;
+  requestHash?: string;
+  responseHash?: string;
+  remoteIds?: Record<string, string>;
+}): void {
+  const now = new Date().toISOString();
+  withDb((db) => {
+    db.prepare(
+      `insert into attempts (idempotency_key, packet_id, store, dry_run, remote_ids_json, request_hash, response_hash, status, created_at, updated_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       on conflict(idempotency_key) do update set
+         status = excluded.status,
+         response_hash = excluded.response_hash,
+         remote_ids_json = excluded.remote_ids_json,
+         updated_at = excluded.updated_at`,
+    ).run(
+      input.key,
+      input.packetId,
+      input.store,
+      input.dryRun ? 1 : 0,
+      JSON.stringify(input.remoteIds ?? {}),
+      input.requestHash ?? null,
+      input.responseHash ?? null,
+      input.status,
+      now,
+      now,
+    );
+  });
+}
+
+export function loadAttempt(
+  key: string,
+): { status: string; remoteIds: Record<string, string> } | undefined {
+  return withDb((db) => {
+    const row = db
+      .prepare('select status, remote_ids_json from attempts where idempotency_key = ?')
+      .get(key) as { status: string; remote_ids_json: string } | undefined;
+    if (!row) {
+      return undefined;
+    }
+    return {
+      status: row.status,
+      remoteIds: JSON.parse(row.remote_ids_json) as Record<string, string>,
+    };
+  });
+}
+
+export function appendStatus(input: {
+  packetId: string;
+  store: string;
+  internal: string;
+  raw: string;
+  payloadHash: string;
+}): boolean {
+  return withDb((db) => {
+    const latest = db
+      .prepare(
+        'select payload_hash from status_events where packet_id = ? and store = ? order by id desc limit 1',
+      )
+      .get(input.packetId, input.store) as { payload_hash: string } | undefined;
+    if (latest?.payload_hash === input.payloadHash) {
+      return false;
+    }
+    db.prepare(
+      `insert into status_events (packet_id, store, internal_status, raw_status, payload_hash, created_at)
+       values (?, ?, ?, ?, ?, ?)`,
+    ).run(
+      input.packetId,
+      input.store,
+      input.internal,
+      input.raw,
+      input.payloadHash,
+      new Date().toISOString(),
+    );
+    return true;
+  });
+}
+
+export function latestStatuses(
+  packetId: string,
+): Array<{ store: string; internal: string; raw: string }> {
+  return withDb((db) => {
+    const rows = db
+      .prepare(
+        `select store, internal_status as internal, raw_status as raw
+         from status_events
+         where packet_id = ?
+         and id in (select max(id) from status_events where packet_id = ? group by store)`,
+      )
+      .all(packetId, packetId) as Array<{ store: string; internal: string; raw: string }>;
+    return rows;
+  });
+}
+
+export function statusCount(packetId: string, store: string): number {
+  return withDb((db) => {
+    const row = db
+      .prepare('select count(*) as count from status_events where packet_id = ? and store = ?')
+      .get(packetId, store) as { count: number };
+    return Number(row.count);
+  });
+}
+
+export function loadWork<T>(projectKey: string, kind: string): T | undefined {
+  return withDb((db) => {
+    const row = db
+      .prepare('select payload_json from work_items where project_key = ? and kind = ?')
+      .get(projectKey, kind) as { payload_json: string } | undefined;
+    if (!row) {
+      return undefined;
+    }
+    return JSON.parse(row.payload_json) as T;
+  });
+}

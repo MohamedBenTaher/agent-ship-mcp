@@ -1,0 +1,10 @@
+name: harbor_flutter
+description: Harbor keeps a shared list of what the household needs from the store.
+version: 1.4.0+12
+environment:
+  sdk: ^3.5.0
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  uses-material-design: true

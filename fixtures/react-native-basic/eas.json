@@ -1,0 +1,11 @@
+{
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "123456789",
+        "appleId": "ignored@example.com",
+        "password": "do-not-store"
+      }
+    }
+  }
+}
