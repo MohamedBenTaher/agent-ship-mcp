@@ -8,6 +8,8 @@ export function buildMetadata(input: {
   locales: string[];
   stores: Store[];
   sourceText?: string;
+  /** Included as Apple what's new. Omitted on the first version, when this is empty. */
+  changelog?: string;
 }): { drafts: MetadataDraft[]; groundedIn: string[] } {
   const snapshot = loadSnapshot();
   const groundedIn = grounding(input.project, input.sourceText);
@@ -22,6 +24,7 @@ export function buildMetadata(input: {
               source,
               snapshot.apple.metadata.keywords.max_bytes,
               snapshot.apple.metadata.keywords.each_term_min_chars,
+              input.changelog,
             )
           : googleFields(input.project, source);
       drafts.push({ store, locale, fields, groundedIn: source ? groundedIn : [] });
@@ -45,6 +48,7 @@ function appleFields(
   source: string,
   maxBytes: number,
   minTerm: number,
+  changelog: string | undefined,
 ): Record<string, string> {
   const fields: Record<string, string> = {
     name: project.identity.displayName,
@@ -55,6 +59,10 @@ function appleFields(
     privacyPolicyUrl: project.storeHints.privacyPolicyUrl ?? '',
     copyright: project.storeHints.copyright ?? '',
   };
+  const whatsNew = changelog?.trim();
+  if (whatsNew) {
+    fields.whatsNew = whatsNew;
+  }
   if (project.storeHints.marketingUrl) {
     fields.marketingUrl = project.storeHints.marketingUrl;
   }

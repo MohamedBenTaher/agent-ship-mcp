@@ -169,6 +169,7 @@ export async function runBuildMetadata(input: {
   locales: string[];
   stores: Store[];
   sourceText?: string;
+  changelog?: string;
 }): Promise<{ drafts: MetadataDraft[]; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
   const built = buildMetadata({ project, ...input });

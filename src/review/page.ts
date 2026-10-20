@@ -300,6 +300,7 @@ function renderListing(manifest: PacketManifest, packetDirectory: string): strin
     '<section id="listing">',
     '<h2>Listing</h2>',
     '<p>Fields are the sealed packet values. A row that says “Not in this packet” will not be sent. Images are the files beside this page, grouped by store, device, and locale. Dimensions are the stored pixel size.</p>',
+    whatsNewNote(manifest),
     '<div class="switch" role="tablist">',
     '<button type="button" data-store-tab="apple" aria-selected="false">App Store</button>',
     '<button type="button" data-store-tab="google" aria-selected="false">Google Play</button>',
@@ -311,6 +312,18 @@ function renderListing(manifest: PacketManifest, packetDirectory: string): strin
     '</div>',
     '</section>',
   ].join('\n');
+}
+
+function whatsNewNote(manifest: PacketManifest): string {
+  if (!manifest.stores.includes('apple')) {
+    return '';
+  }
+  const locales = manifest.metadata.apple ?? {};
+  const included = Object.values(locales).some((fields) => Boolean(fields.whatsNew?.trim()));
+  if (included) {
+    return '<p class="meta">What\'s new is included because a changelog was supplied.</p>';
+  }
+  return '<p class="meta">What\'s new is omitted on the first Apple version. Pass a changelog to build_metadata to include it on an update.</p>';
 }
 
 function renderStore(manifest: PacketManifest, store: Store, packetDirectory: string): string {

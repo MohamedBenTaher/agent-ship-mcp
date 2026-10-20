@@ -147,12 +147,13 @@ export function createServer(): McpServer {
     'build_metadata',
     {
       description:
-        'Draft listing copy from the project description or sourceText. Empty grounding is a blocker.',
+        "Draft listing copy from the project description or sourceText. Empty grounding is a blocker. Apple what's new is omitted unless changelog is set.",
       inputSchema: z.object({
         projectRoot: z.string(),
         locales: z.array(z.string()),
         stores: z.array(store),
         sourceText: z.string().optional(),
+        changelog: z.string().optional(),
       }),
     },
     async (input) =>
@@ -162,6 +163,7 @@ export function createServer(): McpServer {
           locales: input.locales,
           stores: input.stores as Store[],
           sourceText: input.sourceText,
+          changelog: input.changelog,
         }),
       ),
   );

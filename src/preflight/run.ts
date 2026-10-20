@@ -17,6 +17,7 @@ import { loadSnapshot, pair } from '../snapshot.js';
 export type PreflightInput = {
   project: Project;
   stores: Store[];
+  locales?: string[];
   drafts?: MetadataDraft[];
   assets?: Asset[];
   requiresLogin?: boolean;
@@ -402,6 +403,21 @@ function metadataFindings(input: PreflightInput): Finding[] {
     return [];
   }
   const findings: Finding[] = [];
+  if (input.drafts.length === 0) {
+    for (const store of input.stores) {
+      findings.push(ungroundedDraft(store, input.locales?.[0] ?? 'default'));
+    }
+    return findings;
+  }
+  const locales = input.locales ?? [];
+  for (const store of input.stores) {
+    for (const locale of locales) {
+      const draft = input.drafts.find((item) => item.store === store && item.locale === locale);
+      if (!draft) {
+        findings.push(ungroundedDraft(store, locale));
+      }
+    }
+  }
   const snapshot = loadSnapshot();
   for (const draft of input.drafts) {
     if (!input.stores.includes(draft.store)) {
@@ -493,18 +509,15 @@ function metadataFindings(input: PreflightInput): Finding[] {
     const required = requiredFields(draft.store);
     for (const field of required) {
       if (!draft.fields[field]?.trim()) {
-        findings.push(
-          finding({
-            id: 'metadata.required.missing',
-            severity: 'blocker',
-            store: draft.store,
-            stage: 'metadata',
-            field,
-            message: `${draft.store} ${field} is empty.`,
-            fix: 'Fill the field from the project description or sourceText.',
-          }),
-        );
+        findings.push(missingRequired(draft.store, field));
       }
+    }
+    if (
+      draft.store === 'apple' &&
+      Object.hasOwn(draft.fields, 'whatsNew') &&
+      !draft.fields.whatsNew?.trim()
+    ) {
+      findings.push(missingRequired(draft.store, 'whatsNew'));
     }
   }
   if (input.stores.includes('apple') && !input.project.storeHints.copyright) {
@@ -535,6 +548,30 @@ function metadataFindings(input: PreflightInput): Finding[] {
     }
   }
   return findings;
+}
+
+function ungroundedDraft(store: Store, locale: string): Finding {
+  return finding({
+    id: 'metadata.copy.ungrounded',
+    severity: 'blocker',
+    store,
+    stage: 'metadata',
+    field: locale,
+    message: `The ${store} ${locale} listing has no grounded draft.`,
+    fix: 'Call build_metadata with source text before seal_packet.',
+  });
+}
+
+function missingRequired(store: Store, field: string): Finding {
+  return finding({
+    id: 'metadata.required.missing',
+    severity: 'blocker',
+    store,
+    stage: 'metadata',
+    field,
+    message: `${store} ${field} is empty.`,
+    fix: "Fill the field from the project description, sourceText, or a changelog for what's new.",
+  });
 }
 
 function requiredFields(store: Store): string[] {

@@ -62,6 +62,7 @@ export async function sealPacket(input: SealInput): Promise<{
   const checked = await preflight({
     project: input.project,
     stores: input.stores,
+    locales: input.locales,
     drafts: input.drafts,
     assets: input.assets,
     requiresLogin: input.requiresLogin,
