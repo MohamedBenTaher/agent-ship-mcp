@@ -10,6 +10,8 @@ import {
   type StoreHints,
 } from '../domain.js';
 
+export { referencedIosUsageKeys } from './ios-usage.js';
+
 const SKIP = new Set(['node_modules', 'build', '.dart_tool', 'Pods', '.gradle']);
 
 export type DetectHit = {
@@ -580,40 +582,6 @@ function readPermissions(dir: string): Permission[] {
     }
   }
   return permissions;
-}
-
-export function referencedIosUsageKeys(dir: string): string[] {
-  const keys = new Set<string>();
-  const pkg = path.join(dir, 'package.json');
-  const pubspec = path.join(dir, 'pubspec.yaml');
-  const depText = [
-    existsSync(pkg) ? readFileSync(pkg, 'utf8') : '',
-    existsSync(pubspec) ? readFileSync(pubspec, 'utf8') : '',
-  ].join('\n');
-  const rules: Array<{ pattern: RegExp; key: string }> = [
-    {
-      pattern: /expo-camera|image_picker|"camera"|react-native-image-picker/,
-      key: 'NSCameraUsageDescription',
-    },
-    {
-      pattern: /expo-location|geolocator|react-native-geolocation/,
-      key: 'NSLocationWhenInUseUsageDescription',
-    },
-    {
-      pattern: /expo-av|expo-audio|record_android|"microphone"/,
-      key: 'NSMicrophoneUsageDescription',
-    },
-    {
-      pattern: /expo-contacts|fluttercontact|react-native-contacts/,
-      key: 'NSContactsUsageDescription',
-    },
-  ];
-  for (const rule of rules) {
-    if (rule.pattern.test(depText)) {
-      keys.add(rule.key);
-    }
-  }
-  return [...keys];
 }
 
 function platformsAt(dir: string): Array<'ios' | 'android'> {

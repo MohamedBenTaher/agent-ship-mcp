@@ -186,7 +186,7 @@ function permissionFindings(project: Project): Finding[] {
           store: 'apple',
           stage: 'preflight',
           field: key,
-          message: `A dependency references ${key}, and Info.plist has no purpose string.`,
+          message: `App code references ${key}, and Info.plist has no purpose string.`,
           fix: 'Add the usage-description key with a sentence a reviewer can read.',
         }),
       );

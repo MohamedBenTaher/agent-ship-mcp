@@ -17,8 +17,8 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 
 | Status | Rows |
 | --- | --- |
-| DONE | 16 |
-| PARTIAL | 10 |
+| DONE | 17 |
+| PARTIAL | 9 |
 | MISSING | 0 |
 | NEEDS_HUMAN_BY_DESIGN | 4 |
 | **Total** | **30** |
@@ -40,7 +40,7 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 | --- | --- | --- | --- | --- |
 | Detect a React Native app (Expo static config and native ids) and a Flutter app into one `Project` | SPEC "Project model", "React Native adapter", "Flutter adapter" | DONE | `src/project/read.ts:92-112`, `171-327`; `test/detect.test.ts:21-46` | The fixture path is covered. Edges are the next row. |
 | Ambiguous framework, and a dynamic Expo config that is not executed | SPEC "Shared detect rules", "React Native adapter" | DONE | `src/pipeline.ts:73-85`; `src/project/read.ts:210-228`; `test/detect.test.ts:49-62` | `app.config.ts` in the fixture is not evaluated. A repo that matches both frameworks returns `project.framework.ambiguous`. |
-| Monorepo discovery, symlink policy, `eas.json` app id, Expo locales, launcher icons | SPEC "Shared detect rules", both adapters | PARTIAL | Monorepo `apps/` plus `packages/` depth 3, symlink skip, `ascAppId`, static `expo.locales`, bare RN, Flutter flavors, launcher icon, and AppIcon: `test/detect.test.ts`. Walk uses `lstat` and does not enter symlinks. Passwords in `eas.json` are not copied. | iOS purpose keys are still a short package-name list (`referencedIosUsageKeys`), not a scan of the app. |
+| Monorepo discovery, symlink policy, `eas.json` app id, Expo locales, launcher icons | SPEC "Shared detect rules", both adapters | DONE | Monorepo `apps/` plus `packages/` depth 3, symlink skip, `ascAppId`, static `expo.locales`, bare RN, Flutter flavors, launcher icon, and AppIcon: `test/detect.test.ts`. Walk uses `lstat` and does not enter symlinks. Passwords in `eas.json` are not copied. iOS purpose keys come from a source scan (`src/project/ios-usage.ts`), not package names: `test/ios-usage.test.ts`. | — |
 | Design-token inheritance from static files | SPEC "Design-system inheritance" | DONE | `agentship.tokens.json` wins field by field. Expo splash, `colors.xml`, asset-catalog literals, literal Tailwind, and Flutter `ColorScheme` colors are read. Function-only theme files are ignored. A bundled font keeps `source: "extracted"` and records `font.substitution`. Dominant-icon inference and `flutter_launcher_icons` paths: `test/tokens.test.ts`. No test imports or evaluates a fixture. | — |
 | User-imported background | SPEC "Design-system inheritance" | DONE | Hash recorded: `test/tokens.test.ts`. Pixels survive flatten and change the output hash: `test/render.test.ts`. The override is resized with sharp and composited under the caption, capture, and logo, then flattened. | — |
 | Screenshot studio: iPhone, Play phone, feature graphic, Play icon | SPEC "Screenshot and cover generation" | DONE | Sizes, alpha, two-run bytes, and golden hashes: `test/render.test.ts`, `test/goldens/screenshot-studio.json`. iPad `2064×2752` from `fixtures/rn-ipad`. Phone-only fixture emits no `apple.ipad`. Caption denylist and the center-80% feature-graphic inset are asserted there. Play phone sets under the snapshot target of 4 warn as `asset.play_phone.below_target`. Icon is still copied, not recomposed. No device frames. | — |
@@ -186,7 +186,7 @@ Scope: Fixture a monorepo with two apps under `apps/` and assert `project.framew
 
 Acceptance: The new fixtures pass. The existing RN, Flutter, ambiguous, and dynamic-config tests stay green. A symlink to `node_modules` is not walked.
 
-Status: DONE for the scope above. The capability row stays PARTIAL because iOS purpose keys are still matched from package names, not a scan of the app.
+Status: DONE. `test/detect.test.ts` and `test/ios-usage.test.ts`. Purpose-string needs are read from app source. A dependency name in `package.json` or `pubspec.yaml` is not a use of the API. Symlinks are not followed.
 
 Depends on: 9 if both touch logo resolution. Otherwise none.
 
