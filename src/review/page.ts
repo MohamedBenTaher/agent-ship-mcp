@@ -96,6 +96,7 @@ export function renderReviewPage(manifest: PacketManifest, packetDirectory: stri
     renderIdentity(manifest, identity, hash),
     renderListing(manifest, packetDirectory),
     renderPrivacy(manifest),
+    renderHumanSteps(manifest),
     renderApproval(manifest, hash),
     '</main>',
     '<script>',
@@ -133,6 +134,7 @@ function renderHeader(
     '<a href="#packet">Packet</a>',
     '<a href="#listing">Listing</a>',
     '<a href="#privacy">Privacy</a>',
+    '<a href="#human-steps">Human steps</a>',
     '<a href="#approval">Approval</a>',
     '</nav>',
     '</div>',
@@ -469,6 +471,53 @@ function applePrivacyRow(view: PracticeView): string {
 
 function googlePrivacyRow(view: PracticeView): string {
   return `<tr><td><code>${escapeHtml(view.dataTypeId)}</code></td><td>${statusBadge(view.status)}</td><td>${escapeHtml(view.google)}</td><td>${yesNo(view.collected)}</td><td>${yesNo(view.shared)}</td><td>${yesNo(view.optional)}</td><td>${yesNo(view.ephemeral)}</td><td>${escapeHtml(view.purposes.join(', ') || 'none')}</td></tr>`;
+}
+
+function renderHumanSteps(manifest: PacketManifest): string {
+  const steps = humanSteps(manifest);
+  const parts = [
+    '<section id="human-steps">',
+    '<h2>Human steps</h2>',
+    '<p>These are console actions this tool will not perform. Finish them before approving the packet.</p>',
+  ];
+  if (steps.length === 0) {
+    parts.push('<p>No extra console steps are on this packet.</p>');
+  } else {
+    for (const step of steps) {
+      parts.push(
+        [
+          '<article class="card confirm">',
+          `<p class="card-title"><code>${escapeHtml(step.title)}</code></p>`,
+          `<p>${escapeHtml(step.detail)}</p>`,
+          '</article>',
+        ].join('\n'),
+      );
+    }
+  }
+  if (manifest.review?.name) {
+    parts.push(
+      `<p class="meta">Review contact sent to App Store Connect: ${escapeHtml(manifest.review.name)}, ${escapeHtml(manifest.review.email)}, ${escapeHtml(manifest.review.phone)}. The demo password is not in this list.</p>`,
+    );
+  }
+  parts.push('</section>');
+  return parts.join('\n');
+}
+
+function humanSteps(manifest: PacketManifest): Array<{ title: string; detail: string }> {
+  const steps: Array<{ title: string; detail: string }> = [];
+  if (
+    manifest.stores.includes('apple') &&
+    (manifest.requiresLogin || manifest.review?.demoUsername)
+  ) {
+    const username = manifest.review?.demoUsername;
+    steps.push({
+      title: 'review.demo_password.paste',
+      detail: username
+        ? `Paste the demo password for ${username} in App Store Connect. The packet stores it as [redacted] and does not send it.`
+        : 'Paste the demo password in App Store Connect. The packet stores it as [redacted] and does not send it.',
+    });
+  }
+  return steps;
 }
 
 function renderApproval(manifest: PacketManifest, hash: string): string {

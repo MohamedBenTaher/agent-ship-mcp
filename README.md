@@ -126,6 +126,8 @@ npm run e2e
 
 A live `submit` records each finished store call in `executed` (`store`, `operation`, `resourceId`, `at`) and in SQLite. Calling `submit` again after a partial failure reuses those rows: it does not create a second App Store version or a second Play edit for the same packet. `monitor` reads the recorded version or track when credentials are present. `AGENTSHIP_MOCK_STATES` still replaces that poll. Apple privacy nutrition labels stay a checklist. Play Data safety is posted only when the packet CSV is marked importable; otherwise it stays a checklist next to `play-data-safety.csv`.
 
+When Apple is targeted, `seal_packet` requires a review contact name, email, and phone. Live submit writes those, plus notes and the demo username, to the App Store review detail. The demo password is stored as `[redacted]` and is not sent. The review page tells you to paste it in App Store Connect.
+
 Optional `submit` fields for a live call: `buildId` (an already-uploaded App Store build), `playVersionCode`, `playTrack` (defaults to `production` when a version code is set), and `playBundlePath` (an `.aab` you already built). The tool does not compile one.
 
 Launch Kit writes a local folder from a sealed packet: status, before/after images, a preview GIF, and a post draft. It does not contact a store and it does not post. A draft packet is refused. See [the spec](docs/SPEC.md) and the gate note in [v1 status](docs/V1_STATUS.md).

@@ -7,10 +7,13 @@ import {
   blockers,
   type DataPractice,
   type Finding,
+  finding,
   hashManifest,
   type MetadataDraft,
   type PacketManifest,
+  type PacketReview,
   type Project,
+  type ReviewContact,
   type Store,
   sha256,
 } from '../domain.js';
@@ -31,7 +34,7 @@ export type SealInput = {
   confirmCopy: boolean;
   confirmPrivacy: boolean;
   requiresLogin: boolean;
-  reviewContact?: { name: string; email: string; phone: string; notes?: string };
+  reviewContact?: ReviewContact;
   demoAccount?: { username: string; password: string };
   acknowledgeWarningIds?: string[];
   parent?: PacketManifest;
@@ -66,6 +69,7 @@ export async function sealPacket(input: SealInput): Promise<{
     acknowledgedWarningIds: input.acknowledgeWarningIds,
   });
   findings.push(...checked.findings);
+  findings.push(...reviewContactFindings(input.stores, input.reviewContact));
   const snapshot = loadSnapshot();
   const version = packageVersion();
   const renderer = rendererVersions();
@@ -91,6 +95,7 @@ export async function sealPacket(input: SealInput): Promise<{
     ),
     metadata,
     assets: relativeAssets,
+    review: packetReview(input.reviewContact, input.demoAccount?.username),
     privacy: {
       practices: input.practices ?? [],
       appleSheet: privacy.appleSheet,
@@ -125,18 +130,78 @@ export async function sealPacket(input: SealInput): Promise<{
   writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   writeFileSync(path.join(dir, 'copy-sheet.md'), copySheet(manifest, input.reviewContact));
   writeFileSync(path.join(dir, 'play-data-safety.csv'), manifest.privacy.playCsv);
-  if (input.demoAccount) {
+  const contactFile = reviewContactFile(input.reviewContact, input.demoAccount);
+  if (contactFile) {
     writeFileSync(
       path.join(dir, 'review-contact.json'),
-      `${JSON.stringify({ ...input.reviewContact, username: input.demoAccount.username, password: '[redacted]' }, null, 2)}\n`,
-    );
-  } else if (input.reviewContact) {
-    writeFileSync(
-      path.join(dir, 'review-contact.json'),
-      `${JSON.stringify(input.reviewContact, null, 2)}\n`,
+      `${JSON.stringify(contactFile, null, 2)}\n`,
     );
   }
   return { manifest, dir, findings };
+}
+
+function reviewContactFindings(stores: Store[], contact: ReviewContact | undefined): Finding[] {
+  if (!stores.includes('apple')) {
+    return [];
+  }
+  const missing = (['name', 'email', 'phone'] as const).filter(
+    (field) => !contact?.[field]?.trim(),
+  );
+  if (missing.length === 0) {
+    return [];
+  }
+  return [
+    finding({
+      id: 'metadata.required.missing',
+      severity: 'blocker',
+      store: 'apple',
+      stage: 'metadata',
+      field: 'reviewContact',
+      message: `Apple review contact is missing ${missing.join(', ')}.`,
+      fix: 'Pass review contact name, email, and phone to seal_packet. The demo password is not part of this contact.',
+    }),
+  ];
+}
+
+function packetReview(
+  contact: ReviewContact | undefined,
+  demoUsername: string | undefined,
+): PacketReview | undefined {
+  const username = demoUsername?.trim();
+  if (!contact && !username) {
+    return undefined;
+  }
+  return {
+    name: contact?.name?.trim() ?? '',
+    email: contact?.email?.trim() ?? '',
+    phone: contact?.phone?.trim() ?? '',
+    ...(contact?.notes?.trim() ? { notes: contact.notes.trim() } : {}),
+    ...(username ? { demoUsername: username } : {}),
+  };
+}
+
+function reviewContactFile(
+  contact: ReviewContact | undefined,
+  demoAccount: SealInput['demoAccount'],
+): Record<string, string> | undefined {
+  const username = demoAccount?.username?.trim();
+  if (!contact && !username) {
+    return undefined;
+  }
+  // The password is never written. Submit reads this file and must not be able to send it.
+  const file: Record<string, string> = {
+    name: contact?.name?.trim() ?? '',
+    email: contact?.email?.trim() ?? '',
+    phone: contact?.phone?.trim() ?? '',
+  };
+  if (contact?.notes?.trim()) {
+    file.notes = contact.notes.trim();
+  }
+  if (username) {
+    file.username = username;
+    file.password = '[redacted]';
+  }
+  return file;
 }
 
 function nestMetadata(drafts: MetadataDraft[]): PacketManifest['metadata'] {
@@ -200,6 +265,15 @@ function copySheet(manifest: PacketManifest, reviewContact: SealInput['reviewCon
       '## Review contact',
       '',
       `- ${reviewContact.name} <${reviewContact.email}> ${reviewContact.phone}`,
+      '',
+    );
+  }
+  if (manifest.review?.demoUsername) {
+    lines.push(
+      '## Demo account',
+      '',
+      `- Username: ${manifest.review.demoUsername}`,
+      '- Password: [redacted]. Paste it in App Store Connect. This tool does not send it.',
       '',
     );
   }

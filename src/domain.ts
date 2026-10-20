@@ -148,6 +148,18 @@ export type DataPractice = {
   purposes: InternalPurpose[];
 };
 
+export type ReviewContact = {
+  name: string;
+  email: string;
+  phone: string;
+  notes?: string;
+};
+
+/** Contact and demo username only. The demo password is never stored here. */
+export type PacketReview = ReviewContact & {
+  demoUsername?: string;
+};
+
 export type PacketManifest = {
   id: string;
   schemaVersion: 'agentship.packet.v1';
@@ -163,6 +175,7 @@ export type PacketManifest = {
   tokensHash: string;
   metadata: Record<string, Record<string, Record<string, string>>>;
   assets: Asset[];
+  review?: PacketReview;
   privacy: {
     practices: DataPractice[];
     appleSheet: Record<string, unknown>;

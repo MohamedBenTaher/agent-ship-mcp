@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp as mkdtempAsync } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { savePacket } from '../src/db.js';
 import { hashManifest, type PacketManifest } from '../src/domain.js';
+import { packetDir } from '../src/home.js';
 import {
   detectProject,
   runBuildMetadata,
   runMonitor,
+  runOpenReview,
   runRenderFeature,
   runRenderScreenshots,
   runRescue,
@@ -362,6 +364,63 @@ describe('live store submit', () => {
     assert.equal(play.editInserts, 2);
     assert.ok(play.deletes >= 1);
   });
+
+  it('posts Apple review contact and username and does not transmit the demo password', async () => {
+    const password = 'harbor-demo-secret-9f3a';
+    const id = await sealHarbor(dirs, {
+      requiresLogin: true,
+      reviewContact: {
+        name: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+14155550100',
+        notes: 'Use the shared list.',
+      },
+      demoAccount: { username: 'harbor.reviewer', password },
+    });
+    const manifest = (await import('../src/db.js')).loadPacket(id)?.manifest;
+    assert.ok(manifest);
+    const contactFile = readFileSync(path.join(packetDir(id), 'review-contact.json'), 'utf8');
+    assert.match(contactFile, /\[redacted\]/);
+    assert.equal(contactFile.includes(password), false);
+    assert.equal(JSON.stringify(manifest).includes(password), false);
+    const review = runOpenReview(id);
+    const html = readFileSync(review.path, 'utf8');
+    assert.match(html, /review\.demo_password\.paste/);
+    assert.match(html, /Paste the demo password/);
+    assert.equal(html.includes(password), false);
+
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installAppleKey(home);
+    const apple = appleMock();
+    const result = await runSubmit({
+      packetId: id,
+      stores: ['apple'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: apple.http,
+    });
+    assert.equal(result.results[0]?.status, 'submitted');
+    const detail = apple.bodies.find((body) => body.includes('appStoreReviewDetails'));
+    assert.ok(detail);
+    assert.match(detail, /Ada/);
+    assert.match(detail, /Lovelace/);
+    assert.match(detail, /ada@example.com/);
+    assert.match(detail, /\+14155550100/);
+    assert.match(detail, /harbor\.reviewer/);
+    assert.match(detail, /Use the shared list/);
+    assert.equal(detail.includes('demoAccountPassword'), false);
+    assert.equal(detail.includes(password), false);
+    assert.equal(apple.bodies.join('\n').includes(password), false);
+    assert.equal(JSON.stringify(result).includes(password), false);
+    assert.match(
+      result.results[0]?.manualSteps.map((step) => step.title).join(' ') ?? '',
+      /review\.demo_password\.paste/,
+    );
+  });
 });
 
 describe('Play release status', () => {
@@ -458,7 +517,14 @@ function saveReadyPacket(): PacketManifest {
   return manifest;
 }
 
-async function sealHarbor(dirs: string[]): Promise<string> {
+async function sealHarbor(
+  dirs: string[],
+  extra?: {
+    requiresLogin?: boolean;
+    reviewContact?: { name: string; email: string; phone: string; notes?: string };
+    demoAccount?: { username: string; password: string };
+  },
+): Promise<string> {
   const root = await stageFixture('react-native-basic');
   dirs.push(root);
   const captures = await mkdtempAsync(path.join(tmpdir(), 'captures-live-'));
@@ -501,8 +567,13 @@ async function sealHarbor(dirs: string[]): Promise<string> {
     locales: ['en-US'],
     confirmCopy: true,
     confirmPrivacy: true,
-    requiresLogin: false,
-    reviewContact: { name: 'Ada', email: 'ada@example.com', phone: '+14155550100' },
+    requiresLogin: extra?.requiresLogin ?? false,
+    reviewContact: extra?.reviewContact ?? {
+      name: 'Ada',
+      email: 'ada@example.com',
+      phone: '+14155550100',
+    },
+    demoAccount: extra?.demoAccount,
     acknowledgeWarningIds: [
       'design.tokens.inferred',
       'apple.icon.unverified_spec',
@@ -521,11 +592,13 @@ type AppleShot = { id: string; fileName: string; state: string; setId: string };
 function appleMock(): {
   http: HttpClient;
   screenshots: Map<string, AppleShot>;
+  bodies: string[];
   failPuts: number;
   versionPosts: number;
   screenshotPosts: number;
   reviewPosts: number;
   versionState: string;
+  builds: 'valid' | 'none';
 } {
   const screenshots = new Map<string, AppleShot>();
   const sets = new Map<string, string>();
@@ -536,10 +609,15 @@ function appleMock(): {
     reviewPosts: 0,
     versionState: 'PREPARE_FOR_SUBMISSION',
     versionId: '',
+    builds: 'valid' as 'valid' | 'none',
   };
+  const bodies: string[] = [];
   const http: HttpClient = async (request) => {
     const url = new URL(request.url);
     const pathname = url.pathname;
+    if (typeof request.body === 'string') {
+      bodies.push(request.body);
+    }
     if (url.host !== 'api.appstoreconnect.apple.com') {
       if (state.failPuts > 0) {
         state.failPuts -= 1;
@@ -669,7 +747,24 @@ function appleMock(): {
         },
       });
     }
+    if (
+      request.method === 'GET' &&
+      pathname === '/v1/appStoreVersions/ver-1/appStoreReviewDetail'
+    ) {
+      return json(404, {
+        errors: [{ status: '404', code: 'NOT_FOUND', detail: 'no review detail' }],
+      });
+    }
+    if (request.method === 'POST' && pathname === '/v1/appStoreReviewDetails') {
+      return json(200, { data: { type: 'appStoreReviewDetails', id: 'detail-1' } });
+    }
+    if (request.method === 'PATCH' && pathname.startsWith('/v1/appStoreReviewDetails/')) {
+      return json(200, { data: { type: 'appStoreReviewDetails', id: pathname.split('/').pop() } });
+    }
     if (request.method === 'GET' && pathname === '/v1/builds') {
+      if (state.builds === 'none') {
+        return json(200, { data: [] });
+      }
       return json(200, {
         data: [
           {
@@ -717,6 +812,7 @@ function appleMock(): {
   return {
     http,
     screenshots,
+    bodies,
     get failPuts() {
       return state.failPuts;
     },
@@ -737,6 +833,12 @@ function appleMock(): {
     },
     set versionState(value: string) {
       state.versionState = value;
+    },
+    get builds() {
+      return state.builds;
+    },
+    set builds(value: 'valid' | 'none') {
+      state.builds = value;
     },
   };
 }

@@ -65,9 +65,10 @@ Apple, in order, resuming from `submit_steps` so a retry does not create a secon
 1. `GET /v1/apps?filter[bundleId]=`. `POST /v1/apps` is not called. A missing or ambiguous app is `apple.app_record.missing` or `apple.app_record.ambiguous`.
 2. Find or create the `appStoreVersions` row for the packet marketing version. A version already in `READY_FOR_REVIEW`, `WAITING_FOR_REVIEW`, `IN_REVIEW`, `PENDING_DEVELOPER_RELEASE`, `PENDING_APPLE_RELEASE`, `PROCESSING_FOR_APP_STORE`, or `READY_FOR_SALE` is adopted. Nothing is mutated and no second version is created.
 3. Patch release type and copyright. Write version localizations (description, keywords, promotional text, what's new, support URL, marketing URL) and app-info localizations (name, subtitle, privacy policy URL).
-4. Upload screenshots through `appScreenshotSets` and `appScreenshots`: reserve, PUT the upload operations, commit with the MD5 checksum. Display type is `APP_IPHONE_61` or `APP_IPAD_PRO_3GEN_129`. An unfinished screenshot is deleted and reserved again.
-5. Attach `buildId`, or the newest `VALID` build whose pre-release version matches the marketing version. No build is `submit.build_missing` and stops before a review submission. The version and screenshots already recorded stay.
-6. Create a review submission, add the version as an item, and submit it.
+4. Write the App Store review detail from `review-contact.json`: contact name (split into first and last), email, phone, notes, and the demo username when one was saved. The request does not include `demoAccountPassword`. The password in that file is `[redacted]`. Submit adds `review.demo_password.paste` so a person pastes it in App Store Connect. The review page shows the same step before approval. A missing name, email, or phone is `metadata.required.missing` and the packet stays a draft.
+5. Upload screenshots through `appScreenshotSets` and `appScreenshots`: reserve, PUT the upload operations, commit with the MD5 checksum. Display type is `APP_IPHONE_61` or `APP_IPAD_PRO_3GEN_129`. An unfinished screenshot is deleted and reserved again.
+6. Attach `buildId`, or the newest `VALID` build whose pre-release version matches the marketing version. No build is `submit.build_missing` and stops before a review submission. The version and screenshots already recorded stay.
+7. Create a review submission, add the version as an item, and submit it.
 
 Google Play, Android Publisher v3, also resumed from `submit_steps`:
 
@@ -87,7 +88,8 @@ These stay `needs_human` because the public write was not verified, or the packe
 - Apple privacy nutrition labels (`privacy.answers.checklist`). The snapshot row `apple_privacy_write_api` is still unverified. The packet sheet is the checklist.
 - Play Data safety when the packet CSV is the local projection. The write API exists (`POST .../dataSafety` with `{ safetyLabels }`) and accepts a Play Console export, which this packet does not produce unless marked importable.
 - Creating the App Store app record, and the first Play app plus its first bundle.
-- Agreements, export compliance, and a review demo account. The demo password in the packet is `[redacted]` and is not posted. Agreements and export compliance are surfaced only when an API error names them.
+- Agreements and export compliance. They are surfaced only when an API error names them.
+- The review demo password. The username is posted on the review detail. The password in the packet is `[redacted]` and is not posted. The review page and the submit result say to paste it in App Store Connect.
 - A missing processed Apple build, a locked Apple version, Play drift, and Play changes already in review.
 
 ## Divergences

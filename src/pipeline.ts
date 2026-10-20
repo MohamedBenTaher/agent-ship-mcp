@@ -485,6 +485,10 @@ export async function runRescue(input: {
     confirmCopy: true,
     confirmPrivacy: true,
     requiresLogin: loaded.manifest.requiresLogin,
+    reviewContact: loaded.manifest.review,
+    demoAccount: loaded.manifest.review?.demoUsername
+      ? { username: loaded.manifest.review.demoUsername, password: '[redacted]' }
+      : undefined,
     parent: loaded.manifest,
   });
   savePacket(key, sealed.manifest);
