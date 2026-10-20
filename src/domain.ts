@@ -149,6 +149,8 @@ export type DataPractice = {
   usedForTracking: boolean;
   optional: boolean;
   ephemeral: boolean;
+  /** Processed only on device. Omitted from both collected sets. Kept on the packet. */
+  onDeviceOnly?: boolean;
   purposes: InternalPurpose[];
 };
 
