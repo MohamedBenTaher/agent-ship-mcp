@@ -475,10 +475,10 @@ async function uploadScreenshots(input: AppleSubmitInput, book: StepBook): Promi
     if (!localizationId) {
       continue;
     }
-    const displayTypes = new Set(group.map((asset) => displayType(asset.slot)));
+    const displayTypes = new Set(group.map((asset) => appleScreenshotDisplayType(asset.slot)));
     for (const display of displayTypes) {
       const setId = await ensureScreenshotSet(input, book, localizationId, locale, display);
-      const shots = group.filter((asset) => displayType(asset.slot) === display);
+      const shots = group.filter((asset) => appleScreenshotDisplayType(asset.slot) === display);
       for (const asset of shots) {
         await uploadOneScreenshot(input, book, setId, asset);
       }
@@ -1147,7 +1147,12 @@ function localizationAttributes(
   return attributes;
 }
 
-function displayType(slot: Asset['slot']): string {
+/**
+ * Adapter choice for ScreenshotDisplayType. Apple's screenshot specifications
+ * page lists pixel sizes and does not name these enum values. Do not treat
+ * this function as a confirmed pixel-to-enum map.
+ */
+export function appleScreenshotDisplayType(slot: Asset['slot']): string {
   if (slot === 'apple.ipad') {
     return IPAD_DISPLAY;
   }
