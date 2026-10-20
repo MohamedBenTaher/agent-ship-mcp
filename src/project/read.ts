@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { defaultTokens } from '../design/tokens.js';
 import {
@@ -50,7 +50,7 @@ export function discover(start: string): { hits: DetectHit[]; findings: Finding[
 }
 
 function walk(dir: string, depth: number, hits: DetectHit[]): void {
-  if (depth < 0 || !existsSync(dir)) {
+  if (depth < 0 || !isRealDirectory(dir)) {
     return;
   }
   let entries: string[] = [];
@@ -72,7 +72,7 @@ function walk(dir: string, depth: number, hits: DetectHit[]): void {
       continue;
     }
     const next = path.join(dir, entry);
-    if (existsSync(next) && statSync(next).isDirectory()) {
+    if (isRealDirectory(next)) {
       walk(next, depth - 1, hits);
     }
   }
@@ -203,7 +203,7 @@ function readReactNative(
   if (gradle) {
     sources.push(gradle.source);
   }
-  noteEas(dir, sources);
+  const eas = readEas(dir, sources);
 
   const bundleFromJson = stringField(ios.bundleIdentifier);
   const packageFromJson = stringField(android.package);
@@ -253,10 +253,11 @@ function readReactNative(
       version,
       buildNumber,
       ios:
-        platforms.includes('ios') || bundleFromJson || plist?.bundleId
+        platforms.includes('ios') || bundleFromJson || plist?.bundleId || eas.ascAppId
           ? {
               bundleId: bundleFromJson ?? plist?.bundleId ?? '',
               supportsIpad,
+              ...(eas.ascAppId ? { ascAppId: eas.ascAppId } : {}),
             }
           : undefined,
       android:
@@ -367,26 +368,50 @@ function readHints(dir: string, sources: string[]): StoreHints {
   return hints;
 }
 
-function noteEas(dir: string, sources: string[]): void {
+function readEas(dir: string, sources: string[]): { ascAppId?: string } {
   const file = path.join(dir, 'eas.json');
-  if (!existsSync(file)) {
-    return;
+  if (!isRealFile(file)) {
+    return {};
   }
   sources.push('eas.json');
-  const json = readJson(file);
-  const serialized = JSON.stringify(json);
-  if (/"password"\s*:/.test(serialized)) {
-    // The password is not copied. Presence is enough to ignore it.
+  const ascAppId = readAscAppId(readJson(file));
+  return ascAppId ? { ascAppId } : {};
+}
+
+function readAscAppId(value: unknown): string | undefined {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = readAscAppId(item);
+      if (found) {
+        return found;
+      }
+    }
+    return undefined;
   }
+  const record = asRecord(value);
+  if (!record) {
+    return undefined;
+  }
+  const direct = stringField(record.ascAppId);
+  if (direct) {
+    return direct;
+  }
+  for (const nested of Object.values(record)) {
+    const found = readAscAppId(nested);
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
 }
 
 export function easSecretsIgnored(dir: string): boolean {
   const file = path.join(dir, 'eas.json');
-  if (!existsSync(file)) {
+  if (!isRealFile(file)) {
     return true;
   }
-  const text = readFileSync(file, 'utf8');
-  return !text.includes('appleId') || true;
+  const kept = JSON.stringify({ ascAppId: readAscAppId(readJson(file)) });
+  return !kept.includes('password') && !kept.includes('appleId');
 }
 
 function readDescription(
@@ -431,10 +456,31 @@ function collectLocales(dir: string): { tags: string[]; defaulted: boolean } {
   collectArb(dir, tags);
   collectLproj(dir, tags);
   collectAndroidValues(dir, tags);
+  collectExpoLocales(dir, tags);
   if (tags.size === 0) {
     return { tags: ['en-US'], defaulted: true };
   }
   return { tags: [...tags], defaulted: false };
+}
+
+function collectExpoLocales(dir: string, tags: Set<string>): void {
+  for (const name of ['app.json', 'app.config.json']) {
+    const file = path.join(dir, name);
+    if (!isRealFile(file)) {
+      continue;
+    }
+    const json = readJson(file);
+    const expo = asRecord(json.expo) ?? json;
+    const locales = asRecord(expo.locales);
+    if (!locales) {
+      continue;
+    }
+    for (const [tag, value] of Object.entries(locales)) {
+      if (typeof value === 'string' && tag.trim().length > 0) {
+        tags.add(tag);
+      }
+    }
+  }
 }
 
 function collectArb(dir: string, tags: Set<string>): void {
@@ -488,7 +534,7 @@ function collectAndroidValues(dir: string, tags: Set<string>): void {
 }
 
 function walkFiles(dir: string, depth: number, visit: (file: string) => void): void {
-  if (depth < 0 || !existsSync(dir)) {
+  if (depth < 0 || !isRealDirectory(dir)) {
     return;
   }
   for (const entry of readdirSync(dir)) {
@@ -496,7 +542,10 @@ function walkFiles(dir: string, depth: number, visit: (file: string) => void): v
       continue;
     }
     const next = path.join(dir, entry);
-    const stat = statSync(next);
+    const stat = safeLstat(next);
+    if (!stat || stat.isSymbolicLink()) {
+      continue;
+    }
     if (stat.isDirectory()) {
       visit(next);
       walkFiles(next, depth - 1, visit);
@@ -628,11 +677,12 @@ function readGradleIdentity(dir: string): NativeIds | undefined {
     return undefined;
   }
   const text = readFileSync(file, 'utf8');
+  const block = text.match(/defaultConfig\s*\{([\s\S]*?)\}/)?.[1] ?? text;
   return {
     source: path.relative(dir, file),
-    applicationId: text.match(/applicationId\s*=?\s*['"]([^'"]+)['"]/)?.[1],
-    versionName: text.match(/versionName\s*=?\s*['"]([^'"]+)['"]/)?.[1],
-    versionCode: text.match(/versionCode\s*=?\s*(\d+)/)?.[1],
+    applicationId: block.match(/applicationId\s*=?\s*['"]([^'"]+)['"]/)?.[1],
+    versionName: block.match(/versionName\s*=?\s*['"]([^'"]+)['"]/)?.[1],
+    versionCode: block.match(/versionCode\s*=?\s*(\d+)/)?.[1],
   };
 }
 
@@ -641,7 +691,7 @@ function findPlist(dir: string): string | undefined {
 }
 
 function findFile(dir: string, pred: (name: string) => boolean, depth: number): string | undefined {
-  if (depth < 0 || !existsSync(dir)) {
+  if (depth < 0 || !isRealDirectory(dir)) {
     return undefined;
   }
   for (const entry of readdirSync(dir)) {
@@ -649,10 +699,14 @@ function findFile(dir: string, pred: (name: string) => boolean, depth: number): 
       continue;
     }
     const next = path.join(dir, entry);
-    if (pred(entry) && statSync(next).isFile()) {
+    const stat = safeLstat(next);
+    if (!stat || stat.isSymbolicLink()) {
+      continue;
+    }
+    if (pred(entry) && stat.isFile()) {
       return next;
     }
-    if (statSync(next).isDirectory()) {
+    if (stat.isDirectory()) {
       const found = findFile(next, pred, depth - 1);
       if (found) {
         return found;
@@ -660,6 +714,24 @@ function findFile(dir: string, pred: (name: string) => boolean, depth: number): 
     }
   }
   return undefined;
+}
+
+function isRealDirectory(dir: string): boolean {
+  const stat = safeLstat(dir);
+  return Boolean(stat && !stat.isSymbolicLink() && stat.isDirectory());
+}
+
+function isRealFile(file: string): boolean {
+  const stat = safeLstat(file);
+  return Boolean(stat && !stat.isSymbolicLink() && stat.isFile());
+}
+
+function safeLstat(file: string): ReturnType<typeof lstatSync> | undefined {
+  try {
+    return lstatSync(file);
+  } catch {
+    return undefined;
+  }
 }
 
 function plistString(text: string, key: string): string | undefined {

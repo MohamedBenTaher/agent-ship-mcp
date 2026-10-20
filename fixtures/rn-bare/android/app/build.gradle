@@ -1,0 +1,7 @@
+android {
+    defaultConfig {
+        applicationId "com.example.bare"
+        versionName "1.2.0"
+        versionCode 7
+    }
+}

@@ -1,0 +1,19 @@
+android {
+    productFlavors {
+        free {
+            applicationId "com.example.flavors.free"
+            versionName "9.9.9"
+            versionCode 99
+        }
+        paid {
+            applicationId "com.example.flavors.paid"
+            versionName "8.8.8"
+            versionCode 88
+        }
+    }
+    defaultConfig {
+        applicationId "com.example.flavors"
+        versionName "2.0.0"
+        versionCode 8
+    }
+}

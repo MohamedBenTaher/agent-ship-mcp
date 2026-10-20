@@ -114,9 +114,9 @@ npm run e2e
 
 ## Pipeline
 
-1. **Detect** the project and normalize it to one internal model, whether the app is React Native or Flutter.
+1. **Detect** the project and normalize it to one internal model, whether the app is React Native or Flutter. A monorepo reports each app under `apps/` or `packages/` and asks for one root. Symlinks are not followed. `eas.json` can supply an App Store Connect app id; an Apple ID password in that file is ignored. Static Expo locale maps are read. Colors come from static token files, not from running the app. A missing font file is recorded as a substitution and does not throw away colors that were read from the project.
 2. **Preflight** and block a submittable packet on store-breaking gaps.
-3. **Screenshot studio** renders the snapshot sizes from the app's own colors, type, logo, and captures.
+3. **Screenshot studio** renders the snapshot sizes from the app's own colors, type, logo, and captures. iPad output is included only when the project supports iPad. An imported background replaces the solid background and stays in the flattened PNG. Caption headlines are checked with the same denylist as metadata. Re-rendering the same inputs yields the same bytes.
 4. **Metadata pack** drafts the fields the packet can carry, and writes a copy sheet for the fields the APIs do not accept yet. Sealing without that draft stays a draft. Apple what's new is included only when `build_metadata` receives a changelog. A locale the project does not already contain cannot be sealed until `confirmedLocales` names it. Store locale tags come from `snapshot.yaml`.
 5. **Review** the packet on a local HTML page, then record an approval for that exact content hash.
 6. **Submit** the sealed packet. The default is a dry-run. A live call runs only when `dryRun` is false, `confirmSubmit` is true, the recorded approval matches the current packet hash, and that store's credentials are present.
