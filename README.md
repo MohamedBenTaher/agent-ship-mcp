@@ -71,7 +71,9 @@ Implemented:
 - `build_metadata`
 - `map_store_differences`
 - `seal_packet`
-- `submit` (dry-run packet and request plan)
+- `open_review`
+- `record_review_decision`
+- `submit` (dry-run packet and request plan; confirmed submit requires review approval)
 - `monitor`
 - `get_packet`
 - `explain_store_error`
@@ -88,7 +90,7 @@ npm run build
 npm run e2e
 ```
 
-`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, and Launch Kit export. `npm run e2e` starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit against `fixtures/react-native-basic` and `fixtures/flutter-basic`.
+`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, Launch Kit export, and the pre-submission review page. `npm run e2e` starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit → review page against `fixtures/react-native-basic` and `fixtures/flutter-basic`.
 
 ## Pipeline
 
@@ -96,8 +98,11 @@ npm run e2e
 2. **Preflight** and block a submittable packet on store-breaking gaps.
 3. **Screenshot studio** renders the snapshot sizes from the app's own colors, type, logo, and captures.
 4. **Metadata pack** drafts the fields the packet can carry, and writes a copy sheet for the fields the APIs do not accept yet.
-5. **Submit** the sealed packet as a dry-run unless credentials and an explicit live flag are present.
-6. **Monitor** local or mocked status until a terminal state, then translate a rejection into a change list.
+5. **Review** the packet on a local HTML page, then record an approval for that exact content hash.
+6. **Submit** the sealed packet as a dry-run unless credentials, an explicit live flag, and a matching review approval are present.
+7. **Monitor** local or mocked status until a terminal state, then translate a rejection into a change list.
+
+`open_review` writes `review.html` in the packet directory and returns a `file://` URL. It does not start a server and does not open a browser. Images are relative paths next to that file. The page cannot record the decision itself: `file://` cannot write into the packet store. `record_review_decision` stores the human decision for one content hash. A confirmed submit without an `approved` decision for the current hash returns `needs_human` and does not call a store. A dry-run does not require that approval. A draft review page is still written and says NOT SUBMITTABLE.
 
 Launch Kit writes a local folder from a sealed packet: status, before/after images, a preview GIF, and a post draft. It does not contact a store and it does not post. A draft packet is refused. See [the spec](docs/SPEC.md) and the gate note in [v1 status](docs/V1_STATUS.md).
 

@@ -37,6 +37,14 @@ import {
   renderScreenshots,
 } from './render/render.js';
 import {
+  approvalGap,
+  approvalManualStep,
+  type RecordedReview,
+  type ReviewDecision,
+  recordReviewDecision,
+} from './review/decision.js';
+import { writeReviewPage } from './review/page.js';
+import {
   appleCredsFromEnv,
   planFor,
   playCredsFromEnv,
@@ -254,6 +262,7 @@ export async function runSubmit(input: {
   if (!loaded) {
     throw new Error(`No packet ${input.packetId}`);
   }
+  const gap = approvalGap(loaded.manifest);
   const results = [];
   for (const store of input.stores) {
     const plan = planFor(loaded.manifest, store);
@@ -265,6 +274,11 @@ export async function runSubmit(input: {
       status = 'needs_human';
     } else if (input.dryRun || !input.confirmSubmit) {
       status = 'sealed';
+    } else if (gap.kind !== 'ok') {
+      // Confirmed submit is bound to a human approval of this exact manifest hash.
+      // Dry-run does not require it. The file:// review page cannot record it.
+      status = 'needs_human';
+      manualSteps.unshift(approvalManualStep(loaded.manifest.id, gap));
     } else if (plan.credentials === 'missing') {
       status = 'needs_human';
       manualSteps.unshift({
@@ -493,6 +507,29 @@ function manualStepsFor(
     });
   }
   return steps;
+}
+
+export function runOpenReview(packetId: string): { path: string; url: string } {
+  const loaded = loadPacket(packetId);
+  if (!loaded) {
+    throw new Error(`No packet ${packetId}`);
+  }
+  return writeReviewPage(loaded.manifest);
+}
+
+export function runRecordReviewDecision(input: {
+  packetId: string;
+  decision: ReviewDecision;
+  packetHash: string;
+}): RecordedReview {
+  const loaded = loadPacket(input.packetId);
+  if (!loaded) {
+    throw new Error(`No packet ${input.packetId}`);
+  }
+  return recordReviewDecision(loaded.manifest, {
+    decision: input.decision,
+    packetHash: input.packetHash,
+  });
 }
 
 export function getPacket(packetId: string): {

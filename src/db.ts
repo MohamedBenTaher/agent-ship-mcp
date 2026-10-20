@@ -56,6 +56,13 @@ create table if not exists status_events (
   payload_hash text not null,
   created_at text not null
 );
+create table if not exists review_decisions (
+  packet_id text not null,
+  packet_hash text not null,
+  decision text not null,
+  recorded_at text not null,
+  primary key (packet_id, packet_hash)
+);
 `;
 
 export function withDb<T>(fn: (db: DatabaseSync) => T): T {
@@ -252,6 +259,49 @@ export function statusCount(packetId: string, store: string): number {
       .prepare('select count(*) as count from status_events where packet_id = ? and store = ?')
       .get(packetId, store) as { count: number };
     return Number(row.count);
+  });
+}
+
+export type StoredReviewDecision = {
+  packetId: string;
+  packetHash: string;
+  decision: string;
+  recordedAt: string;
+};
+
+export function saveReviewDecision(input: StoredReviewDecision): void {
+  withDb((db) => {
+    db.prepare(
+      `insert into review_decisions (packet_id, packet_hash, decision, recorded_at)
+       values (?, ?, ?, ?)
+       on conflict(packet_id, packet_hash) do update set
+         decision = excluded.decision,
+         recorded_at = excluded.recorded_at`,
+    ).run(input.packetId, input.packetHash, input.decision, input.recordedAt);
+  });
+}
+
+export function listReviewDecisions(packetId: string): StoredReviewDecision[] {
+  return withDb((db) => {
+    const rows = db
+      .prepare(
+        `select packet_id, packet_hash, decision, recorded_at
+         from review_decisions
+         where packet_id = ?
+         order by recorded_at`,
+      )
+      .all(packetId) as Array<{
+      packet_id: string;
+      packet_hash: string;
+      decision: string;
+      recorded_at: string;
+    }>;
+    return rows.map((row) => ({
+      packetId: row.packet_id,
+      packetHash: row.packet_hash,
+      decision: row.decision,
+      recordedAt: row.recorded_at,
+    }));
   });
 }
 
