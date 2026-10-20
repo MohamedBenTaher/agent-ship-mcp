@@ -1,0 +1,15 @@
+name: flavor_harbor
+description: Harbor with Android product flavors and a launcher icon path.
+version: 2.0.0+8
+environment:
+  sdk: ^3.5.0
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.1
+flutter_launcher_icons:
+  image_path: assets/brand/launcher.png
+  adaptive_icon_background: "#203040"
+flutter:
+  uses-material-design: true

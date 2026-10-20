@@ -16,7 +16,7 @@ Sixteen tools are registered. Fourteen match the technical recommendations. `ope
 
 | Tool | v1 |
 | --- | --- |
-| `detect_project` | Implemented. |
+| `detect_project` | Implemented. A monorepo under `apps/` or `packages/` (depth 3) returns every match and `project.framework.ambiguous`. Symlinks are not walked. `eas.json` `ascAppId` is stored on the iOS identity; passwords are not. Static `expo.locales` in `app.json` or `app.config.json` are read. `app.config.ts` is not executed. Flutter `defaultConfig` wins over product-flavor ids. Launcher-icon paths, mipmaps, and `AppIcon.appiconset` resolve to `design.logo` when the file exists. |
 | `extract_design` | Implemented. Static files only: `agentship.tokens.json`, Tailwind and `ThemeData` literals, `colors.xml`, asset catalogs, Expo icon and splash color, and `flutter_launcher_icons`. A bundled font does not downgrade extracted colors to `inferred`; `font.substitution` names the face that was used. |
 | `preflight` | Implemented. |
 | `render_screenshots` | Implemented at the snapshot sizes, including iPad `2064×2752` when `supportsIpad` is true. An imported background is composited under the caption and capture, then flattened. Caption headlines use the metadata denylist. Two renders of the same inputs match the hashes in `test/goldens/screenshot-studio.json`. |

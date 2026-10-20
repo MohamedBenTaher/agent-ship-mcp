@@ -1,0 +1,7 @@
+android {
+    defaultConfig {
+        applicationId "com.example.locales"
+        versionName "1.3.0"
+        versionCode 4
+    }
+}

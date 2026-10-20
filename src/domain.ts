@@ -90,7 +90,7 @@ export type Project = {
     displayName: string;
     version: string;
     buildNumber: string;
-    ios?: { bundleId: string; supportsIpad: boolean | 'unknown' };
+    ios?: { bundleId: string; supportsIpad: boolean | 'unknown'; ascAppId?: string };
     android?: { applicationId: string };
   };
   platforms: Array<'ios' | 'android'>;
