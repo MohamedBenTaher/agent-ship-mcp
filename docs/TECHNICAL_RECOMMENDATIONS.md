@@ -33,8 +33,8 @@ Other runtime libraries:
 | Job | Library | Why |
 | --- | --- | --- |
 | HTTP to the stores | `fetch` in Node | No client framework. Adapters are thin. |
-| Apple JWT | `jose`, ES256 | Matches Apple's documented JWT shape. |
-| Play auth | `jose`, RS256 service-account JWT, scope `https://www.googleapis.com/auth/androidpublisher` | Same JWT library as Apple. The signed assertion is exchanged at Google's token endpoint. `google-auth-library` is not a dependency. |
+| Apple JWT | `node:crypto`, ES256 | Matches Apple's documented JWT shape. No JWT library. |
+| Play auth | `node:crypto`, RS256 service-account JWT, scope `https://www.googleapis.com/auth/androidpublisher` | The signed assertion is exchanged at Google's token endpoint. `google-auth-library` and `jose` are not dependencies. |
 | Image resize and flatten | `sharp` | Pixel-accurate output, alpha removal, hashes of the encoded file. |
 | Layout | `satori` → SVG, then `@resvg/resvg-js` → PNG | Layout from tokens and real font files. Sharp then flattens and sets the final dimensions. |
 | Local database | `node:sqlite` `DatabaseSync` | Node 22.13+ ships it. On 22.14 it still prints `ExperimentalWarning`, which the bin disables. |
@@ -307,7 +307,7 @@ Edits, as documented:
 4. `POST .../edits/{editId}:validate`, then `:commit`.
 5. Data safety is not part of the edit. `POST /androidpublisher/v3/applications/{packageName}/dataSafety` with `{ safetyLabels }` takes effect on its own. Call it only after commit succeeds, and only when privacy is confirmed. If it fails, the packet status is `needs_human` with the CSV path on disk so the user can upload it in the console. The listing commit is not rolled back by a data-safety failure, because Google does not wrap those in one transaction. The attempt records that split.
 
-Image `imageType` path segments are `UNVERIFIED`. Generate the client from the pinned Discovery document or the REST reference at milestone time. Do not type the enum from memory.
+Image `imageType` path segments used here are `phoneScreenshots`, `featureGraphic`, and `icon`, from the Android Publisher `AppImageType` reference. See [DECISIONS.md](../DECISIONS.md).
 
 If commit fails because a console edit discarded the API edit, open one new edit and re-diff. Drift against the dry-run base hash stops the submit.
 

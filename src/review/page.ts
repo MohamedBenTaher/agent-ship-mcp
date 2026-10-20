@@ -550,7 +550,6 @@ function unverifiedApplies(id: string, stores: Store[]): boolean {
       return stores.includes('apple');
     case 'play_review_status_field':
     case 'play_character_counter':
-    case 'play_image_type_enum':
       return stores.includes('google');
     case 'privacy_crosswalk_unverified_rows':
       return true;

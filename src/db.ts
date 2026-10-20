@@ -63,6 +63,15 @@ create table if not exists review_decisions (
   recorded_at text not null,
   primary key (packet_id, packet_hash)
 );
+create table if not exists submit_steps (
+  packet_id text not null,
+  store text not null,
+  operation text not null,
+  resource_id text not null,
+  detail_json text not null,
+  created_at text not null,
+  primary key (packet_id, store, operation)
+);
 `;
 
 export function withDb<T>(fn: (db: DatabaseSync) => T): T {
@@ -301,6 +310,90 @@ export function listReviewDecisions(packetId: string): StoredReviewDecision[] {
       packetHash: row.packet_hash,
       decision: row.decision,
       recordedAt: row.recorded_at,
+    }));
+  });
+}
+
+export type StoredSubmitStep = {
+  packetId: string;
+  store: string;
+  operation: string;
+  resourceId: string;
+  detail: unknown;
+  createdAt: string;
+};
+
+export function saveSubmitStep(input: {
+  packetId: string;
+  store: string;
+  operation: string;
+  resourceId: string;
+  detail?: unknown;
+  createdAt?: string;
+}): StoredSubmitStep {
+  const createdAt = input.createdAt ?? new Date().toISOString();
+  withDb((db) => {
+    db.prepare(
+      `insert into submit_steps (packet_id, store, operation, resource_id, detail_json, created_at)
+       values (?, ?, ?, ?, ?, ?)
+       on conflict(packet_id, store, operation) do update set
+         resource_id = excluded.resource_id,
+         detail_json = excluded.detail_json,
+         created_at = excluded.created_at`,
+    ).run(
+      input.packetId,
+      input.store,
+      input.operation,
+      input.resourceId,
+      JSON.stringify(input.detail ?? {}),
+      createdAt,
+    );
+  });
+  return {
+    packetId: input.packetId,
+    store: input.store,
+    operation: input.operation,
+    resourceId: input.resourceId,
+    detail: input.detail ?? {},
+    createdAt,
+  };
+}
+
+export function listSubmitSteps(packetId: string, store?: string): StoredSubmitStep[] {
+  return withDb((db) => {
+    const rows = (
+      store
+        ? db
+            .prepare(
+              `select packet_id, store, operation, resource_id, detail_json, created_at
+               from submit_steps
+               where packet_id = ? and store = ?
+               order by created_at`,
+            )
+            .all(packetId, store)
+        : db
+            .prepare(
+              `select packet_id, store, operation, resource_id, detail_json, created_at
+               from submit_steps
+               where packet_id = ?
+               order by created_at`,
+            )
+            .all(packetId)
+    ) as Array<{
+      packet_id: string;
+      store: string;
+      operation: string;
+      resource_id: string;
+      detail_json: string;
+      created_at: string;
+    }>;
+    return rows.map((row) => ({
+      packetId: row.packet_id,
+      store: row.store,
+      operation: row.operation,
+      resourceId: row.resource_id,
+      detail: JSON.parse(row.detail_json) as unknown,
+      createdAt: row.created_at,
     }));
   });
 }

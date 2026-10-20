@@ -21,13 +21,13 @@
     "lint": "biome check .",
     "test": "node --disable-warning=ExperimentalWarning --import tsx --test test/**/*.test.ts",
     "e2e": "node --disable-warning=ExperimentalWarning --import tsx scripts/e2e.ts",
+    "smoke:live": "node --disable-warning=ExperimentalWarning --import tsx scripts/live-smoke.ts",
     "start": "node --disable-warning=ExperimentalWarning dist/index.js"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
     "@modelcontextprotocol/server": "^2.3.1",
     "@resvg/resvg-js": "^2.6.2",
-    "jose": "^6.2.12",
     "satori": "^0.62.0",
     "sharp": "^0.35.5",
     "yaml": "^2.9.1",

@@ -159,8 +159,8 @@ describe('packet pipeline', () => {
     assert.equal(JSON.stringify(submitted).includes('READY_FOR_SALE'), false);
 
     process.env.AGENTSHIP_MOCK_STATES = 'WAITING_FOR_REVIEW,IN_REVIEW,READY_FOR_SALE';
-    const first = runMonitor(sealed.packetId);
-    const second = runMonitor(sealed.packetId);
+    const first = await runMonitor(sealed.packetId);
+    const second = await runMonitor(sealed.packetId);
     assert.equal(first.states.find((state) => state.store === 'apple')?.internal, 'submitted');
     assert.equal(second.states.find((state) => state.store === 'apple')?.internal, 'in_review');
     assert.equal(first.states.find((state) => state.store === 'google')?.internal, 'unknown');

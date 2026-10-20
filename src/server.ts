@@ -258,13 +258,16 @@ export function createServer(): McpServer {
     'submit',
     {
       description:
-        'Dry-run a sealed packet by default. A confirmed submit (dryRun false and confirmSubmit true) requires record_review_decision approval for the current packet hash; otherwise the result is needs_human and no store call is made. This never invents a store acceptance.',
+        'Dry-run a sealed packet by default. A store write happens only when dryRun is false, confirmSubmit is true, record_review_decision approved the current packet hash, and store credentials are in the environment. Otherwise the result is needs_human or sealed and executed is empty.',
       inputSchema: z.object({
         packetId: z.string(),
         stores: z.array(store),
         dryRun: z.boolean().default(true),
         confirmSubmit: z.boolean().default(false),
         buildId: z.string().optional(),
+        playVersionCode: z.number().int().positive().optional(),
+        playTrack: z.string().optional(),
+        playBundlePath: z.string().optional(),
         release: z.enum(['manual', 'automatic']).default('manual'),
       }),
     },
@@ -276,6 +279,10 @@ export function createServer(): McpServer {
           dryRun: input.dryRun,
           confirmSubmit: input.confirmSubmit,
           release: input.release,
+          buildId: input.buildId,
+          playVersionCode: input.playVersionCode,
+          playTrack: input.playTrack,
+          playBundlePath: input.playBundlePath,
         }),
       ),
   );
@@ -284,7 +291,7 @@ export function createServer(): McpServer {
     'monitor',
     {
       description:
-        'Read store status for a packet. Without credentials this does not invent a remote status. AGENTSHIP_MOCK_STATES can feed a comma-separated Apple state script in tests.',
+        'Read store status for a packet. Without credentials this does not invent a remote status. When a live submit recorded remote ids and credentials are present, it polls that version or track. AGENTSHIP_MOCK_STATES feeds a comma-separated Apple state script and skips the network.',
       inputSchema: z.object({
         packetId: z.string(),
         waitMs: z.number().int().nonnegative().optional(),
@@ -293,7 +300,7 @@ export function createServer(): McpServer {
     async ({ packetId, waitMs }) => {
       const budget = Math.min(waitMs ?? 0, 30 * 60 * 1000);
       const started = Date.now();
-      let snapshot = runMonitor(packetId);
+      let snapshot = await runMonitor(packetId);
       const waitingOnMock = Boolean(process.env.AGENTSHIP_MOCK_STATES);
       while (
         waitingOnMock &&
@@ -306,7 +313,7 @@ export function createServer(): McpServer {
           break;
         }
         await new Promise((resolve) => setTimeout(resolve, slice));
-        snapshot = runMonitor(packetId);
+        snapshot = await runMonitor(packetId);
       }
       return toolResult(snapshot);
     },

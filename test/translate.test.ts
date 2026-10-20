@@ -24,6 +24,32 @@ describe('error translation', () => {
     assert.equal(rescueAllowed(translation), true);
   });
 
+  it('maps documented App Store Connect and Play failures', () => {
+    const agreements = explainStoreError({
+      store: 'apple',
+      rawText: 'FORBIDDEN.REQUIRED_AGREEMENTS_MISSING The latest agreement has not been accepted.',
+    });
+    assert.equal(agreements.class, 'precondition');
+    assert.equal(agreements.actions[0]?.resubmit, false);
+
+    const review = explainStoreError({
+      store: 'google',
+      rawText:
+        'You already have changes in review. Cancel this review or wait for it to complete before you try again.',
+      code: '400',
+    });
+    assert.equal(review.class, 'precondition');
+    assert.equal(review.summary.includes('changes in review'), true);
+
+    const permission = explainStoreError({
+      store: 'google',
+      rawText: 'The caller does not have permission',
+      code: '403',
+    });
+    assert.equal(permission.class, 'auth');
+    assert.equal(rescueAllowed(permission), false);
+  });
+
   it('leaves an unseen message unknown', () => {
     const translation = explainStoreError({
       store: 'google',
