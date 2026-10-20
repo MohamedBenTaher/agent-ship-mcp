@@ -287,6 +287,11 @@ describe('live store submit', () => {
       resumed.results[0]?.manualSteps.map((step) => step.title).join(' ') ?? '',
       /privacy.answers.checklist/,
     );
+    const beforeFlag = resumed.results[0]?.manualSteps.find(
+      (step) => step.title === 'privacy.answers.checklist',
+    );
+    assert.ok(beforeFlag);
+    assert.equal(beforeFlag.detail.includes('did not read the label back'), false);
     assert.equal(JSON.stringify(resumed).includes('BEGIN PRIVATE KEY'), false);
 
     apple.versionState = 'IN_REVIEW';
@@ -436,6 +441,47 @@ describe('live store submit', () => {
     assert.match(
       result.results[0]?.manualSteps.map((step) => step.title).join(' ') ?? '',
       /review\.demo_password\.paste/,
+    );
+  });
+
+  it('records an Apple privacy attestation and still does not write the label', async () => {
+    const id = await sealHarbor(dirs, { privacyAnswersEntered: true });
+    const manifest = (await import('../src/db.js')).loadPacket(id)?.manifest;
+    assert.ok(manifest);
+    assert.equal(manifest.privacy.appleAttestation?.entered, true);
+    assert.match(manifest.privacy.appleAttestation?.at ?? '', /^\d{4}-\d{2}-\d{2}T/);
+    assert.match(JSON.stringify(manifest), /attestation/);
+    const copy = readFileSync(path.join(packetDir(id), 'copy-sheet.md'), 'utf8');
+    assert.match(copy, /attestation/);
+    assert.match(copy, /did not read the label back/);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installAppleKey(home);
+    const apple = appleMock();
+    const urls: string[] = [];
+    const http: HttpClient = async (request) => {
+      urls.push(`${request.method} ${request.url}`);
+      return apple.http(request);
+    };
+    const result = await runSubmit({
+      packetId: id,
+      stores: ['apple'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http,
+    });
+    assert.equal(result.results[0]?.status, 'submitted');
+    const checklist = result.results[0]?.manualSteps.find(
+      (step) => step.title === 'privacy.answers.checklist',
+    );
+    assert.ok(checklist);
+    assert.match(checklist.detail, /did not read the label back/);
+    assert.equal(
+      urls.some((url) => /appPrivacy|privacyNutrition|privacyDetails|\/privacy/i.test(url)),
+      false,
     );
   });
 
@@ -725,6 +771,7 @@ async function sealHarbor(
     requiresLogin?: boolean;
     reviewContact?: { name: string; email: string; phone: string; notes?: string };
     demoAccount?: { username: string; password: string };
+    privacyAnswersEntered?: boolean;
     practices?: Array<{
       dataTypeId: string;
       collected: boolean;
@@ -789,6 +836,7 @@ async function sealHarbor(
       phone: '+14155550100',
     },
     demoAccount: extra?.demoAccount,
+    privacyAnswersEntered: extra?.privacyAnswersEntered,
     acknowledgeWarningIds: [
       'design.tokens.inferred',
       'apple.icon.unverified_spec',

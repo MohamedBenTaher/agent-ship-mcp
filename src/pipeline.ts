@@ -208,6 +208,7 @@ export async function runSeal(input: {
   demoAccount?: { username: string; password: string };
   acknowledgeWarningIds?: string[];
   confirmedLocales?: string[];
+  privacyAnswersEntered?: boolean;
   parentPacketId?: string;
 }): Promise<{ packetId?: string; dir?: string; manifest?: PacketManifest; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
@@ -231,6 +232,7 @@ export async function runSeal(input: {
     demoAccount: input.demoAccount,
     acknowledgeWarningIds: input.acknowledgeWarningIds,
     confirmedLocales: input.confirmedLocales,
+    privacyAnswersEntered: input.privacyAnswersEntered,
     parent,
   });
   savePacket(key, sealed.manifest);

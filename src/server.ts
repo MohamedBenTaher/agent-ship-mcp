@@ -202,7 +202,7 @@ export function createServer(): McpServer {
     'seal_packet',
     {
       description:
-        'Write a versioned submission packet and copy sheet. Set confirmCopy and confirmPrivacy only after the user has agreed to the exact draft. A packet with blockers is saved as a draft and is not submittable.',
+        'Write a versioned submission packet and copy sheet. Set confirmCopy and confirmPrivacy only after the user has agreed to the exact draft. A packet with blockers is saved as a draft and is not submittable. Set privacyAnswersEntered only after the human has entered the Apple nutrition label. That records an attestation and does not write the label.',
       inputSchema: z.object({
         projectRoot: z.string(),
         stores: z.array(store),
@@ -221,6 +221,7 @@ export function createServer(): McpServer {
         demoAccount: z.object({ username: z.string(), password: z.string() }).optional(),
         acknowledgeWarningIds: z.array(z.string()).optional(),
         confirmedLocales: z.array(z.string()).optional(),
+        privacyAnswersEntered: z.boolean().optional(),
         parentPacketId: z.string().optional(),
       }),
     },

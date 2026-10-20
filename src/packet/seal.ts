@@ -38,6 +38,8 @@ export type SealInput = {
   demoAccount?: { username: string; password: string };
   acknowledgeWarningIds?: string[];
   confirmedLocales?: string[];
+  /** True only after the human has entered the Apple nutrition label in App Store Connect. */
+  privacyAnswersEntered?: boolean;
   parent?: PacketManifest;
   practices?: DataPractice[];
 };
@@ -99,13 +101,7 @@ export async function sealPacket(input: SealInput): Promise<{
     metadata,
     assets: relativeAssets,
     review: packetReview(input.reviewContact, input.demoAccount?.username),
-    privacy: {
-      practices: input.practices ?? [],
-      appleSheet: privacy.appleSheet,
-      playCsv: privacy.playCsv,
-      confirmed: input.confirmPrivacy,
-      filing: 'checklist',
-    },
+    privacy: privacyBlock(input, privacy),
     preflight: [],
     acknowledgedWarningIds: input.acknowledgeWarningIds ?? [],
     requiresLogin: input.requiresLogin,
@@ -146,6 +142,40 @@ export async function sealPacket(input: SealInput): Promise<{
     );
   }
   return { manifest, dir, findings };
+}
+
+function privacyBlock(
+  input: SealInput,
+  privacy: { appleSheet: Record<string, unknown>; playCsv: string },
+): PacketManifest['privacy'] {
+  const block: PacketManifest['privacy'] = {
+    practices: input.practices ?? [],
+    appleSheet: privacy.appleSheet,
+    playCsv: privacy.playCsv,
+    confirmed: input.confirmPrivacy,
+    filing: 'checklist',
+  };
+  const attestation = appleAttestation(input);
+  if (attestation) {
+    block.appleAttestation = attestation;
+  }
+  return block;
+}
+
+const ATTESTATION_STATEMENT =
+  'attestation. The tool did not read the label back and did not write the label.';
+
+function appleAttestation(
+  input: SealInput,
+): { entered: true; at: string; statement: string } | undefined {
+  if (input.privacyAnswersEntered) {
+    return { entered: true, at: new Date().toISOString(), statement: ATTESTATION_STATEMENT };
+  }
+  const parent = input.parent?.privacy.appleAttestation;
+  if (parent?.entered === true && parent.at) {
+    return { entered: true, at: parent.at, statement: parent.statement || ATTESTATION_STATEMENT };
+  }
+  return undefined;
 }
 
 function reviewContactFindings(stores: Store[], contact: ReviewContact | undefined): Finding[] {
@@ -273,6 +303,14 @@ function copySheet(manifest: PacketManifest, reviewContact: SealInput['reviewCon
       '## Review contact',
       '',
       `- ${reviewContact.name} <${reviewContact.email}> ${reviewContact.phone}`,
+      '',
+    );
+  }
+  if (manifest.privacy.appleAttestation?.entered) {
+    lines.push(
+      '## Apple privacy attestation',
+      '',
+      `The nutrition label is an attestation recorded at ${manifest.privacy.appleAttestation.at}. The tool did not read the label back and did not write the label.`,
       '',
     );
   }

@@ -17,9 +17,9 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 
 | Status | Rows |
 | --- | --- |
-| DONE | 8 |
+| DONE | 9 |
 | PARTIAL | 16 |
-| MISSING | 2 |
+| MISSING | 1 |
 | NEEDS_HUMAN_BY_DESIGN | 4 |
 | **Total** | **30** |
 
@@ -61,12 +61,12 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 | Launch Kit | SPEC "Launch Kit" | PARTIAL | `status.md`, `before-after/`, `preview.gif` (≤1200 px, <15 MB, 1 s frames), `post.md`, draft refusal: `test/launch-kit.test.ts`. Writer: `src/launch/kit.ts`. | Gate is `stage === "sealed"` (`src/pipeline.ts:588-592`), so `in_review` still exports and `approved` is not required. `launchKitAllowed` (`src/monitor/machine.ts`) is not consulted. `before-after/` copies rendered assets, not source captures beside them. `post.md` is not passed through the ranking denylist. |
 | Local MCP server, 16 tools, SQLite, `~/.agentship` | SPEC "v1 scope"; TECHNICAL "MCP tools" (14) plus the two review tools | DONE | Registration: `src/server.ts` (`detect_project` through `export_launch_kit`, 16 `registerTool` calls). Stdio entry: `src/index.ts`. e2e drives detect → preflight → render → metadata → seal → dry-run submit → explain → monitor → Launch Kit → `open_review` for both fixtures: `scripts/e2e.ts`. Home mode `0700`: `src/home.ts:5-14`. SQLite: `src/db.ts`. | `get_packet` and `rescue` are not in the e2e script. `get_packet` is used by the Launch Kit tests. The technical recommendations still list fourteen tools; `open_review` and `record_review_decision` are the two additions. |
 | Apple review contact and demo account on the wire | SPEC "Fields the APIs can carry", "Submit" | DONE | Contact is stored in `review-contact.json` and on the manifest without the password. Live submit posts `appStoreReviewDetails` with name, email, phone, notes, and demo username. `test/review-contact.test.ts` and `test/submit-live.test.ts`. | The password stays `[redacted]`. A human pastes it in App Store Connect. The review page names that step. |
-| Apple privacy attestation after the human enters the label | SPEC "Store-difference engine" write behavior | MISSING | Submit always appends `privacy.answers.checklist` (`src/stores/apple-submit.ts:936-941`), which is the right stop for the write. | There is no `privacyAnswersEntered` field and no later seal that records the attestation. The packet cannot say the human entered the label. |
+| Apple privacy attestation after the human enters the label | SPEC "Store-difference engine" write behavior | DONE | A later `seal_packet` with `privacyAnswersEntered` sets `privacy.appleAttestation`. Submit still returns `privacy.answers.checklist` and does not write the label. After the flag the manifest and the checklist say it is an attestation the tool did not read back. `test/privacy-attestation.test.ts`. | The write endpoint stays unverified. Approval is still the existing review-decision row for the new packet hash. |
 | Age rating, content rating, agreements, export compliance | SPEC "Fields that become a copy-ready packet", "Submit" Apple and Google preconditions | MISSING | Unverified snapshot ids remain in `docs/requirements/snapshot.yaml` (`apple_privacy_write_api` and the other `unverified` entries). | No tool input collects questionnaire answers. Submit does not add those checklist rows. An API error that names them falls through the translator unless the text matches another rule. |
 | `npx` distribution | TECHNICAL "Stack"; DECISIONS 2; README "Run it" | PARTIAL | `package.json` `bin` is `agentship-mcp` → `./dist/index.js`. `files` is `dist` plus `docs/requirements/snapshot.yaml`. Engines `node >=22.13`. Shebang on `src/index.ts` is preserved by `tsc`. | See the distribution section below. The documented `npx -y agentship-mcp` install does not work today. |
 | Create the App Store Connect app record | SPEC "Submit" Apple preconditions; snapshot `apple_create_app_record_api` | NEEDS_HUMAN_BY_DESIGN | `src/stores/apple-submit.ts:127-131` returns `apple.app_record.missing` and does not call `POST /v1/apps`. | The missing-app HTTP fixture is not asserted. A static "App record" step is also always added (`src/pipeline.ts:536-541`). |
 | Processed binary is a precondition | SPEC "Submit"; DECISIONS 7 | NEEDS_HUMAN_BY_DESIGN | No EAS, Xcode, Gradle, or `flutter build` invocation in `src/`. Apple stops with `submit.build_missing` when no `buildId` and no `VALID` build matches the marketing version (`apple-submit.ts:91-97`, `724-757`). | `submit.build_missing` is tested against a mock with no VALID build. The user still uploads the build. |
-| Apple privacy nutrition-label write | SPEC "Store-difference engine"; snapshot `apple_privacy_write_api` | NEEDS_HUMAN_BY_DESIGN | Checklist step is asserted on a successful mock submit: `test/submit-live.test.ts:283-286`. | The write endpoint stays unverified. Filing is a console action. The attestation gap is the MISSING row above. |
+| Apple privacy nutrition-label write | SPEC "Store-difference engine"; snapshot `apple_privacy_write_api` | NEEDS_HUMAN_BY_DESIGN | Checklist step is asserted on a successful mock submit. `privacyAnswersEntered` records an attestation and still does not POST the label. | The write endpoint stays unverified. Filing is a console action. |
 | Play Data safety when the packet CSV is not a Play Console export | SPEC "Store-difference engine"; DECISIONS 18 | NEEDS_HUMAN_BY_DESIGN | Non-importable packets get `privacy.data_safety` and stay `needs_human` after the listing commit. A later `playDataSafetyFiled` records the console filing without a POST. An importable name fixture posts `{ safetyLabels }` once. | A failed POST after commit is `privacy.data_safety.failed` and `needs_human`. Official question ids that are not in the fetched sample are not invented. |
 
 ## `npx` distribution
@@ -141,6 +141,8 @@ Acceptance: The Harbor fixture no longer reports Play `submitted` while Data saf
 Depends on: none. Question ids stay limited to the fetched sample.
 
 ### 6. Record the Apple privacy attestation
+
+Status: DONE
 
 Scope: A later `seal_packet` (or a small field on `record_review_decision`) can set `privacy.appleAttestation = { entered: true, at }` after the user says the nutrition label was entered. The packet text calls it an attestation. Submit still does not write the label.
 

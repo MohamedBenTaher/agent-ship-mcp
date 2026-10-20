@@ -80,7 +80,7 @@ export async function submitApple(input: AppleSubmitInput): Promise<AppleSubmitR
       title: 'submit.version.existing',
       detail: `App Store version ${version} is already ${state}. No second version was created.`,
     });
-    manual.push(privacyChecklist());
+    manual.push(privacyChecklist(input.manifest));
     rememberReviewIfPresent(book, versionResource);
     return { stopped: 'adopted', state, manual, book };
   }
@@ -95,11 +95,11 @@ export async function submitApple(input: AppleSubmitInput): Promise<AppleSubmitR
       title: 'submit.build_missing',
       detail: `No processed build is attached for marketing version ${version}. Upload a build, then submit this packet again. The version and screenshots already recorded will be reused.`,
     });
-    manual.push(privacyChecklist());
+    manual.push(privacyChecklist(input.manifest));
     return { stopped: 'needs_human', manual, book };
   }
   await submitReview(input, book, appId, resourceId(versionResource));
-  manual.push(privacyChecklist());
+  manual.push(privacyChecklist(input.manifest));
   return { stopped: 'submitted', state: 'WAITING_FOR_REVIEW', manual, book };
 }
 
@@ -1106,7 +1106,14 @@ function pushDemoPasswordStep(manifest: PacketManifest, manual: ManualStep[]): v
   });
 }
 
-function privacyChecklist(): ManualStep {
+function privacyChecklist(manifest: PacketManifest): ManualStep {
+  if (manifest.privacy.appleAttestation?.entered) {
+    return {
+      title: 'privacy.answers.checklist',
+      detail:
+        'The Apple privacy nutrition label is an attestation. The tool did not read the label back and did not write the label.',
+    };
+  }
   return {
     title: 'privacy.answers.checklist',
     detail:

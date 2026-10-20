@@ -450,7 +450,7 @@ function renderPrivacy(manifest: PacketManifest): string {
     '<div class="split">',
     '<div>',
     '<h3>Apple Privacy Labels</h3>',
-    '<p class="meta">Apple answers stay a checklist until a write endpoint is verified. The labels below are the mapped sheet, not an API confirmation.</p>',
+    `<p class="meta">${escapeHtml(applePrivacyNote(manifest))}</p>`,
     privacyTable(views, 'apple'),
     '</div>',
     '<div>',
@@ -520,8 +520,31 @@ function renderHumanSteps(manifest: PacketManifest): string {
   return parts.join('\n');
 }
 
+function applePrivacyNote(manifest: PacketManifest): string {
+  const attestation = manifest.privacy.appleAttestation;
+  if (attestation?.entered) {
+    return `The Apple privacy nutrition label is an attestation recorded at ${attestation.at}. The tool did not read the label back and did not write the label.`;
+  }
+  return 'Apple answers stay a checklist until a write endpoint is verified. The labels below are the mapped sheet, not an API confirmation.';
+}
+
 function humanSteps(manifest: PacketManifest): Array<{ title: string; detail: string }> {
   const steps: Array<{ title: string; detail: string }> = [];
+  if (manifest.stores.includes('apple')) {
+    const attestation = manifest.privacy.appleAttestation;
+    steps.push(
+      attestation?.entered
+        ? {
+            title: 'privacy.answers.checklist',
+            detail: `The Apple privacy nutrition label is an attestation recorded at ${attestation.at}. The tool did not read the label back and did not write the label. Seal this packet only after you have checked that wording.`,
+          }
+        : {
+            title: 'privacy.answers.checklist',
+            detail:
+              'Enter the Apple privacy nutrition label in App Store Connect, then seal again with privacyAnswersEntered. This tool does not write the label.',
+          },
+    );
+  }
   if (manifest.stores.includes('google') && !playCsvIsImportable(manifest.privacy.playCsv)) {
     steps.push({
       title: 'privacy.data_safety',

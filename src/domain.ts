@@ -184,6 +184,8 @@ export type PacketManifest = {
     playCsv: string;
     confirmed: boolean;
     filing: 'checklist';
+    /** Set only after the human says the nutrition label was entered. Not an API read. */
+    appleAttestation?: { entered: true; at: string; statement: string };
   };
   preflight: Finding[];
   acknowledgedWarningIds: string[];
