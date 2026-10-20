@@ -391,7 +391,7 @@ export function createServer(): McpServer {
     'export_launch_kit',
     {
       description:
-        'Export a local Launch Kit from a sealed packet: status, before/after images, a preview GIF, and a post draft. A draft is refused and nothing is written. This does not contact a store, does not post, and does not mark the packet approved.',
+        'Export a local Launch Kit only when every targeted store is approved or released. in_review, submitted, unknown, and a sealed packet with no status return launch_kit.not_approved and write nothing. This does not contact a store, does not post, and does not mark the packet approved.',
       inputSchema: z.object({ packetId: z.string() }),
     },
     async ({ packetId }) => {

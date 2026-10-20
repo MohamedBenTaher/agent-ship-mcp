@@ -31,9 +31,8 @@ export class LaunchKitRefusal extends Error {
   constructor(packetId: string, stage: string) {
     super(
       [
-        `${LAUNCH_KIT_NOT_APPROVED}: packet ${packetId} is still ${stage}.`,
-        'Launch Kit exports only from a sealed packet and wrote nothing.',
-        'Fix the blockers, then call seal_packet with confirmCopy and confirmPrivacy set only after the user agrees.',
+        `${LAUNCH_KIT_NOT_APPROVED}: packet ${packetId} is ${stage}.`,
+        'Launch Kit exports only when every targeted store is approved or released, and wrote nothing.',
       ].join(' '),
     );
     this.name = 'LaunchKitRefusal';

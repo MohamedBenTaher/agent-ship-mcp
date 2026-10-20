@@ -143,6 +143,8 @@ async function runProject(client: Client, fixture: string): Promise<Record<strin
         .map((item) => item.id),
     });
     const packetId = sealed.packetId as string;
+    const dir = sealed.dir as string;
+    await expectLaunchKitRefusal(client, fixture, packetId, dir);
     const submitted = await callTool(client, 'submit', {
       packetId,
       stores: ['apple', 'google'],
@@ -185,7 +187,6 @@ async function runProject(client: Client, fixture: string): Promise<Record<strin
       }
       assets.push({ slot: asset.slot, ...measured });
     }
-    const dir = sealed.dir as string;
     const sheet = await readFile(path.join(dir, 'copy-sheet.md'), 'utf8');
     const manifest = sealed.manifest as {
       id?: string;
@@ -235,6 +236,30 @@ async function runProject(client: Client, fixture: string): Promise<Record<strin
     await rm(root, { recursive: true, force: true });
     await rm(captures, { recursive: true, force: true });
   }
+}
+
+async function expectLaunchKitRefusal(
+  client: Client,
+  fixture: string,
+  packetId: string,
+  dir: string,
+): Promise<void> {
+  try {
+    await callTool(client, 'export_launch_kit', { packetId });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!message.includes('launch_kit.not_approved') || !message.includes('wrote nothing')) {
+      throw new Error(`${fixture} launch kit refusal was ${message}`);
+    }
+    const kit = path.join(dir, 'launch-kit');
+    try {
+      await readFile(path.join(kit, 'status.md'), 'utf8');
+    } catch {
+      return;
+    }
+    throw new Error(`${fixture} wrote ${kit} before approval`);
+  }
+  throw new Error(`${fixture} exported a launch kit before approval`);
 }
 
 async function assertReviewPage(
@@ -296,7 +321,11 @@ async function main(): Promise<void> {
     command: process.execPath,
     args: ['--disable-warning=ExperimentalWarning', path.join(repo, 'dist', 'index.js')],
     cwd: repo,
-    env: { ...getDefaultEnvironment(), AGENTSHIP_HOME: home },
+    env: {
+      ...getDefaultEnvironment(),
+      AGENTSHIP_HOME: home,
+      AGENTSHIP_MOCK_STATES: 'apple=PENDING_DEVELOPER_RELEASE,google=inProgress',
+    },
     stderr: 'pipe',
   });
   let stderr = '';

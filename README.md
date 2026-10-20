@@ -132,7 +132,7 @@ Age rating, Play content rating, agreements, export compliance, and category are
 
 Optional `submit` fields for a live call: `buildId` (an already-uploaded App Store build), `playVersionCode`, `playTrack` (defaults to `production` when a version code is set), and `playBundlePath` (an `.aab` you already built). The tool does not compile one.
 
-Launch Kit writes a local folder from a sealed packet: status, before/after images, a preview GIF, and a post draft. It does not contact a store and it does not post. A draft packet is refused. See [the spec](docs/SPEC.md) and the gate note in [v1 status](docs/V1_STATUS.md).
+Launch Kit writes a local folder only after every targeted store is `approved` or `released`: status, before/after images, a preview GIF, and a post draft. It does not contact a store and it does not post. A draft, a sealed packet that has not been approved, `in_review`, `submitted`, and `unknown` return `launch_kit.not_approved` and write nothing. `status.md` says "Approved, not released." when that is the recorded state. See [the spec](docs/SPEC.md).
 
 ## Who it is for
 

@@ -18,6 +18,7 @@ import {
   blockers,
   type DataPractice,
   type Finding,
+  INTERNAL_STATUSES,
   type InternalStatus,
   type MetadataDraft,
   type PacketManifest,
@@ -29,7 +30,8 @@ import {
 import { packetDir, workDir } from './home.js';
 import { LaunchKitRefusal, type LaunchKitResult, writeLaunchKit } from './launch/kit.js';
 import { buildMetadata } from './metadata/build.js';
-import { launchKitAllowed, mapStoreState } from './monitor/machine.js';
+import { launchKitAllowed } from './monitor/machine.js';
+import { mockInternal, mockRaw } from './monitor/mock.js';
 import { sealPacket } from './packet/seal.js';
 import { checklistStepsFor } from './policy/checklist.js';
 import { preflight } from './preflight/run.js';
@@ -396,14 +398,10 @@ export async function runMonitor(
     let source: 'mock' | 'local' | 'store' = 'local';
     let internal: InternalStatus = credentialsNeeded ? 'needs_human' : 'unknown';
     if (script) {
-      const sequence = script
-        .split(',')
-        .map((item) => item.trim())
-        .filter((item) => item.length > 0);
-      const index = Math.min(statusCount(packetId, store), Math.max(sequence.length - 1, 0));
-      raw = sequence[index] ?? 'local';
+      const index = statusCount(packetId, store);
+      raw = mockRaw(script, store, index);
       source = 'mock';
-      internal = mapStoreState(store, raw);
+      internal = mockInternal(store, raw);
     } else if (!credentialsNeeded && listSubmitSteps(packetId, store).length > 0) {
       const polled = await pollLiveStore({
         manifest: loaded.manifest,
@@ -612,18 +610,49 @@ export function getPacket(packetId: string): {
   return { manifest: loaded.manifest, status: latestStatuses(packetId) };
 }
 
-// A sealed packet is the export source. v1 does not invent an approved status.
-// docs/V1_STATUS.md records how that differs from the spec's approval gate.
 export async function runExportLaunchKit(packetId: string): Promise<LaunchKitResult> {
   const packet = getPacket(packetId);
-  if (packet.manifest.stage !== 'sealed') {
-    throw new LaunchKitRefusal(packetId, packet.manifest.stage);
+  const detail = launchKitRefusalDetail(packet.manifest, packet.status);
+  if (detail) {
+    throw new LaunchKitRefusal(packetId, detail);
   }
   return writeLaunchKit({
     manifest: packet.manifest,
     status: packet.status,
     packetDirectory: packetDir(packet.manifest.id),
   });
+}
+
+function launchKitRefusalDetail(
+  manifest: PacketManifest,
+  status: Array<{ store: string; internal: string }>,
+): string | undefined {
+  if (manifest.stage !== 'sealed') {
+    return `still ${manifest.stage}`;
+  }
+  const ready = manifest.stores.every((store) => {
+    const internal = knownStatus(status.find((item) => item.store === store)?.internal);
+    return internal !== undefined && launchKitAllowed(internal);
+  });
+  if (ready) {
+    return undefined;
+  }
+  const listed = manifest.stores
+    .map((store) => `${store}=${status.find((item) => item.store === store)?.internal ?? 'none'}`)
+    .join(', ');
+  return `not approved (${listed})`;
+}
+
+function knownStatus(value: string | undefined): InternalStatus | undefined {
+  if (!value) {
+    return undefined;
+  }
+  for (const status of INTERNAL_STATUSES) {
+    if (status === value) {
+      return status;
+    }
+  }
+  return undefined;
 }
 
 export { missingIdentity };
