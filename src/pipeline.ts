@@ -127,12 +127,14 @@ export async function runPreflight(input: {
   const key = projectKey(project.root);
   const drafts = loadWork<MetadataDraft[]>(key, 'drafts');
   const assets = loadWork<Asset[]>(key, 'assets');
+  const captions = loadWork<CaptionInput[]>(key, 'captions');
   return preflight({
     project,
     stores: input.stores,
     locales: input.locales,
     drafts,
     assets,
+    captions,
   });
 }
 
@@ -152,6 +154,7 @@ export async function runRenderScreenshots(input: {
   const previous = loadWork<Asset[]>(key, 'assets') ?? [];
   const kept = previous.filter((asset) => asset.slot === 'play.feature_graphic');
   saveWork(key, 'assets', [...kept, ...rendered.assets]);
+  saveCaptions(key, input.captions, (item) => item.captureId.startsWith('feature-graphic:'));
   return rendered;
 }
 
@@ -171,7 +174,23 @@ export async function runRenderFeature(input: {
   const previous = loadWork<Asset[]>(key, 'assets') ?? [];
   const kept = previous.filter((asset) => asset.slot !== 'play.feature_graphic');
   saveWork(key, 'assets', rendered.asset ? [...kept, rendered.asset] : kept);
+  const featureCaption = {
+    captureId: `feature-graphic:${input.locale}`,
+    locale: input.locale,
+    headline: input.headline,
+    subhead: input.subhead ?? '',
+  };
+  saveCaptions(key, [featureCaption], (item) => item.captureId !== featureCaption.captureId);
   return rendered;
+}
+
+function saveCaptions(
+  key: string,
+  next: CaptionInput[],
+  keep: (item: CaptionInput) => boolean,
+): void {
+  const previous = loadWork<CaptionInput[]>(key, 'captions') ?? [];
+  saveWork(key, 'captions', [...previous.filter(keep), ...next]);
 }
 
 export async function runBuildMetadata(input: {

@@ -21,6 +21,7 @@ export type PreflightInput = {
   locales?: string[];
   drafts?: MetadataDraft[];
   assets?: Asset[];
+  captions?: Array<{ headline: string; subhead: string }>;
   requiresLogin?: boolean;
   demoAccount?: { username: string; password: string };
   confirmedLocales?: string[];
@@ -38,6 +39,7 @@ export async function preflight(
   findings.push(...(await iconFindings(input)));
   findings.push(...ipadFindings(input.project, input.stores));
   findings.push(...assetFindings(input));
+  findings.push(...captionFindings(input.captions ?? []));
   findings.push(...metadataFindings(input));
   findings.push(...localeFindings(input));
   if (input.stores.includes('apple')) {
@@ -303,6 +305,34 @@ function ipadFindings(project: Project, stores: Store[]): Finding[] {
     ];
   }
   return [];
+}
+
+function captionFindings(captions: Array<{ headline: string; subhead: string }>): Finding[] {
+  const findings: Finding[] = [];
+  for (const caption of captions) {
+    const fields = [
+      ['headline', caption.headline],
+      ['subhead', caption.subhead],
+    ] as const;
+    for (const [field, value] of fields) {
+      const hit = policyHits(value);
+      if (!hit) {
+        continue;
+      }
+      findings.push(
+        finding({
+          id: 'metadata.policy_wording',
+          severity: 'warning',
+          store: 'both',
+          stage: 'assets',
+          field,
+          message: `${field} contains "${hit}".`,
+          fix: 'Remove ranking and price claims from screenshot captions and feature-graphic headlines.',
+        }),
+      );
+    }
+  }
+  return findings;
 }
 
 function assetFindings(input: PreflightInput): Finding[] {
