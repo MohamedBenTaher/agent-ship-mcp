@@ -146,21 +146,48 @@ export function loadPacket(
   });
 }
 
-export function countChildren(packetId: string): number {
+export function lineageRoot(packetId: string): string {
   return withDb((db) => {
-    let count = 0;
+    const select = db.prepare('select parent_id from packets where id = ?');
     let current = packetId;
-    while (true) {
-      const row = db.prepare('select id from packets where parent_id = ?').get(current) as
-        | { id: string }
-        | undefined;
-      if (!row) {
-        return count;
+    const seen = new Set<string>();
+    while (!seen.has(current)) {
+      seen.add(current);
+      const row = select.get(current) as { parent_id: string | null } | undefined;
+      if (!row?.parent_id) {
+        return current;
       }
-      count += 1;
-      current = row.id;
+      current = row.parent_id;
     }
+    return current;
   });
+}
+
+/** Descendants of a packet, including grandchildren. The packet itself is not counted. */
+export function countDescendants(packetId: string): number {
+  return withDb((db) => {
+    const select = db.prepare('select id from packets where parent_id = ?');
+    const seen = new Set<string>();
+    const queue = [packetId];
+    let count = 0;
+    while (queue.length > 0) {
+      const id = queue.shift();
+      if (!id || seen.has(id)) {
+        continue;
+      }
+      seen.add(id);
+      const rows = select.all(id) as Array<{ id: string }>;
+      for (const row of rows) {
+        count += 1;
+        queue.push(row.id);
+      }
+    }
+    return count;
+  });
+}
+
+export function countChildren(packetId: string): number {
+  return countDescendants(packetId);
 }
 
 export function saveAttempt(input: {

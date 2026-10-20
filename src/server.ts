@@ -375,7 +375,7 @@ export function createServer(): McpServer {
     'rescue',
     {
       description:
-        'Create a child packet when every translated action is a packet edit. A binary rejection does not create a child. Set confirmCopy and confirmPrivacy only after the user agrees.',
+        'Apply a metadata, asset, or privacy rejection to a new child packet. A build or human action creates no child. The fourth attempt for the same store version returns rescue.limit. Rescue never submits. The child needs a fresh review approval of its own packet hash. Set confirmCopy and confirmPrivacy only after the user agrees.',
       inputSchema: z.object({
         packetId: z.string(),
         store,

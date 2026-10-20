@@ -120,7 +120,7 @@ npm run e2e
 4. **Metadata pack** drafts the fields the packet can carry, and writes a copy sheet for the fields the APIs do not accept yet. Sealing without that draft stays a draft. Apple what's new is included only when `build_metadata` receives a changelog. A locale the project does not already contain cannot be sealed until `confirmedLocales` names it. Store locale tags come from `snapshot.yaml`.
 5. **Review** the packet on a local HTML page, then record an approval for that exact content hash.
 6. **Submit** the sealed packet. The default is a dry-run. A live call runs only when `dryRun` is false, `confirmSubmit` is true, the recorded approval matches the current packet hash, and that store's credentials are present.
-7. **Monitor** local, mocked, or polled status, then translate a rejection into a change list.
+7. **Monitor** local, mocked, or polled status, then translate a rejection into a change list. `rescue` applies a metadata, asset, or privacy edit to a child packet and stops after three children of that store version. It does not submit the child. The child needs a new review approval of its own hash. A binary or unknown rejection creates no child.
 
 `open_review` writes `review.html` in the packet directory and returns a `file://` URL. It does not start a server and does not open a browser. Images are relative paths next to that file. The page cannot record the decision itself: `file://` cannot write into the packet store. `record_review_decision` stores the human decision for one content hash. A confirmed submit without an `approved` decision for the current hash returns `needs_human` and does not call a store. A dry-run does not require that approval. A draft review page is still written and says NOT SUBMITTABLE.
 

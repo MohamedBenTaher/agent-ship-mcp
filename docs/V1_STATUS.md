@@ -30,7 +30,7 @@ Sixteen tools are registered. Fourteen match the technical recommendations. `ope
 | `monitor` | State machine. `AGENTSHIP_MOCK_STATES` still wins and skips the network. With credentials and recorded submit steps, one poll reads the Apple version or the Play track. No credentials means `needs_human`. |
 | `get_packet` | Read-only. It does not poll. |
 | `explain_store_error` | Implemented. Unknown text stays unknown. Common App Store Connect and Play error bodies are mapped. |
-| `rescue` | Child packet for metadata rejections. No child for `INVALID_BINARY`. When the parent has submit steps, the result includes `priorSubmission`. Rescue does not submit the child. |
+| `rescue` | Applies a metadata, asset, or privacy action on a child packet. A build or human action, including `INVALID_BINARY` and an unknown letter, creates no child. Descendants are counted from the store version (the lineage root); the fourth attempt returns `rescue.limit`. The child is a new hash, keeps no review decision, and is not submitted. When the parent has submit steps, the result includes `priorSubmission`. |
 | `export_launch_kit` | Implemented. A sealed packet writes `~/.agentship/packets/<id>/launch-kit/` with `status.md`, `before-after/`, `preview.gif` when at least two screenshot frames exist, `post.md`, and `manifest.json`. A draft returns `launch_kit.not_approved` and writes nothing. No store call and no invented approval. |
 
 ## Dry-run and the live gate

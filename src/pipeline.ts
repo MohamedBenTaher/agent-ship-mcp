@@ -1,7 +1,9 @@
 import path from 'node:path';
 import {
   appendStatus,
+  countDescendants,
   latestStatuses,
+  lineageRoot,
   listSubmitSteps,
   loadPacket,
   loadWork,
@@ -39,6 +41,7 @@ import {
   renderFeatureGraphic,
   renderScreenshots,
 } from './render/render.js';
+import { applyRescueEdits, draftsFromManifest } from './rescue/apply.js';
 import {
   approvalGap,
   approvalManualStep,
@@ -52,7 +55,8 @@ import { fetchHttpClient, type HttpClient } from './stores/http.js';
 import { type ExecutedStep, pollLiveStore, runLiveStore } from './stores/live.js';
 import { explainStoreError, rescueAllowed, type Translation } from './translate/translate.js';
 
-const RESCUE_LIMIT = 4;
+/** Three child packets for one store version. The next rescue returns rescue.limit. */
+const MAX_RESCUE_CHILDREN = 3;
 
 export async function detectProject(projectRoot: string): Promise<{
   candidates: Array<{ root: string; framework: Project['framework'] }>;
@@ -455,9 +459,6 @@ export async function runRescue(input: {
     throw new Error(`No packet ${input.packetId}`);
   }
   const translation = explainStoreError({ store: input.store, rawText: input.rawText });
-  if (loaded.manifest.revision >= RESCUE_LIMIT) {
-    return { stopped: { reason: 'rescue.limit', translation } };
-  }
   if (!rescueAllowed(translation)) {
     return {
       stopped: {
@@ -465,6 +466,9 @@ export async function runRescue(input: {
         translation,
       },
     };
+  }
+  if (countDescendants(lineageRoot(input.packetId)) >= MAX_RESCUE_CHILDREN) {
+    return { stopped: { reason: 'rescue.limit', translation } };
   }
   if (!input.confirmCopy || !input.confirmPrivacy) {
     return {
@@ -481,23 +485,30 @@ export async function runRescue(input: {
     };
   }
   const key = loaded.projectKey;
-  const drafts = (loadWork<MetadataDraft[]>(key, 'drafts') ?? []).map((draft) =>
-    draft.store === input.store
-      ? { ...draft, fields: { ...draft.fields, rescueNote: translation.summary } }
-      : draft,
-  );
-  const assets = loadWork<Asset[]>(key, 'assets') ?? [];
+  const storedDrafts = loadWork<MetadataDraft[]>(key, 'drafts') ?? [];
+  const edited = await applyRescueEdits({
+    store: input.store,
+    rawText: input.rawText,
+    actions: translation.actions,
+    drafts: draftsFromManifest(loaded.manifest, storedDrafts),
+    assets: loadWork<Asset[]>(key, 'assets') ?? [],
+    practices: loaded.manifest.privacy.practices,
+    locales: loaded.manifest.locales,
+  });
   const sealed = await sealPacket({
     project,
     projectKey: key,
     stores: loaded.manifest.stores,
-    locales: loaded.manifest.locales,
-    drafts,
-    assets,
+    locales: edited.locales,
+    drafts: edited.drafts,
+    assets: edited.assets,
+    practices: edited.practices,
     confirmCopy: true,
     confirmPrivacy: true,
     requiresLogin: loaded.manifest.requiresLogin,
-    confirmedLocales: loaded.manifest.locales.filter((locale) => !project.locales.includes(locale)),
+    confirmedLocales: edited.locales.filter((locale) => !project.locales.includes(locale)),
+    acknowledgeWarningIds: loaded.manifest.acknowledgedWarningIds,
+    policyAnswers: loaded.manifest.policyAnswers,
     reviewContact: loaded.manifest.review,
     demoAccount: loaded.manifest.review?.demoUsername
       ? { username: loaded.manifest.review.demoUsername, password: '[redacted]' }
