@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { MetadataDraft, Project, Store } from '../domain.js';
 import { loadSnapshot } from '../snapshot.js';
 import { fitKeywords } from './limits.js';
+import { readLocaleText } from './locale-copy.js';
 
 export function buildMetadata(input: {
   project: Project;
@@ -12,53 +13,92 @@ export function buildMetadata(input: {
   changelog?: string;
 }): { drafts: MetadataDraft[]; groundedIn: string[] } {
   const snapshot = loadSnapshot();
-  const groundedIn = grounding(input.project, input.sourceText);
-  const source = input.sourceText?.trim() || input.project.description?.trim() || '';
   const drafts: MetadataDraft[] = [];
+  const grounded = new Set<string>();
   for (const store of input.stores) {
     for (const locale of input.locales) {
+      const copy = copyForLocale(input.project, locale, input.locales, input.sourceText);
+      for (const label of copy.groundedIn) {
+        grounded.add(label);
+      }
       const fields =
         store === 'apple'
           ? appleFields(
               input.project,
-              source,
+              copy.text,
+              snapshot.apple.metadata.promotional_text.max_chars,
+              snapshot.apple.metadata.review_notes.max_bytes,
               snapshot.apple.metadata.keywords.max_bytes,
               snapshot.apple.metadata.keywords.each_term_min_chars,
+              snapshot.apple.metadata.subtitle.max_chars,
               input.changelog,
             )
-          : googleFields(input.project, source);
-      drafts.push({ store, locale, fields, groundedIn: source ? groundedIn : [] });
+          : googleFields(
+              input.project,
+              copy.text,
+              snapshot.google_play.metadata.short_description.max_chars,
+            );
+      drafts.push({ store, locale, fields, groundedIn: copy.text ? copy.groundedIn : [] });
     }
   }
-  return { drafts, groundedIn };
+  return { drafts, groundedIn: [...grounded] };
 }
 
-function grounding(project: Project, sourceText: string | undefined): string[] {
-  if (sourceText?.trim()) {
-    return ['user'];
+function copyForLocale(
+  project: Project,
+  locale: string,
+  requested: string[],
+  sourceText: string | undefined,
+): { text: string; groundedIn: string[] } {
+  const own = readLocaleText(project.root, locale);
+  if (own) {
+    return { text: own.text, groundedIn: [own.source] };
   }
-  if (project.description?.trim()) {
-    return [project.framework === 'flutter' ? 'pubspec.yaml' : 'project-description'];
+  const primary = project.locales[0];
+  const onlyThisLocale = requested.length === 1 && requested[0] === locale;
+  const supplied = sourceText?.trim() ?? '';
+  if (supplied && (locale === primary || onlyThisLocale)) {
+    return { text: supplied, groundedIn: ['user'] };
   }
-  return [];
+  if (locale === primary) {
+    const description = project.description?.trim() ?? '';
+    if (description) {
+      return {
+        text: description,
+        groundedIn: [project.framework === 'flutter' ? 'pubspec.yaml' : 'project-description'],
+      };
+    }
+  }
+  return { text: '', groundedIn: [] };
 }
 
 function appleFields(
   project: Project,
   source: string,
+  promotionalMax: number,
+  reviewNotesMaxBytes: number,
   maxBytes: number,
   minTerm: number,
+  subtitleMax: number,
   changelog: string | undefined,
 ): Record<string, string> {
   const fields: Record<string, string> = {
     name: project.identity.displayName,
-    subtitle: firstSentence(source).slice(0, 30),
+    subtitle: clipChars(firstSentence(source), subtitleMax),
     description: source,
     keywords: fitKeywords(source, maxBytes, minTerm),
     supportUrl: project.storeHints.supportUrl ?? '',
     privacyPolicyUrl: project.storeHints.privacyPolicyUrl ?? '',
     copyright: project.storeHints.copyright ?? '',
   };
+  const promotional = clipChars(firstSentence(source), promotionalMax);
+  if (promotional) {
+    fields.promotionalText = promotional;
+  }
+  const notes = clipBytes(source, reviewNotesMaxBytes);
+  if (notes) {
+    fields.reviewNotes = notes;
+  }
   const whatsNew = changelog?.trim();
   if (whatsNew) {
     fields.whatsNew = whatsNew;
@@ -69,13 +109,31 @@ function appleFields(
   return fields;
 }
 
-function googleFields(project: Project, source: string): Record<string, string> {
+function googleFields(project: Project, source: string, shortMax: number): Record<string, string> {
   return {
     title: project.identity.displayName,
-    shortDescription: firstSentence(source).slice(0, 80),
+    shortDescription: clipChars(firstSentence(source), shortMax),
     fullDescription: source,
     privacyPolicyUrl: project.storeHints.privacyPolicyUrl ?? '',
   };
+}
+
+function clipChars(value: string, max: number): string {
+  return [...value].slice(0, max).join('');
+}
+
+function clipBytes(value: string, maxBytes: number): string {
+  let used = 0;
+  let end = 0;
+  for (const char of value) {
+    const next = used + Buffer.byteLength(char, 'utf8');
+    if (next > maxBytes) {
+      break;
+    }
+    used = next;
+    end += char.length;
+  }
+  return value.slice(0, end);
 }
 
 function firstSentence(source: string): string {
