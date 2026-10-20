@@ -46,6 +46,8 @@ export async function useHome(): Promise<string> {
   process.env.AGENTSHIP_HOME = home;
   delete process.env.AGENTSHIP_MOCK_STATES;
   delete process.env.AGENTSHIP_ALLOW_LIVE_WRITE;
+  delete process.env.AGENTSHIP_APPLE_KEY_ID;
+  delete process.env.AGENTSHIP_APPLE_ISSUER_ID;
   delete process.env.AGENTSHIP_APPLE_KEY_PATH;
   delete process.env.AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH;
   return home;

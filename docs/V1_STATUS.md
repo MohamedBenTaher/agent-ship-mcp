@@ -2,11 +2,11 @@
 
 What the server in this repository actually does. The contract remains [SPEC.md](SPEC.md), [TECHNICAL_RECOMMENDATIONS.md](TECHNICAL_RECOMMENDATIONS.md), [STORE_DIFFERENCES.md](STORE_DIFFERENCES.md), and [requirements/snapshot.yaml](requirements/snapshot.yaml). This file records the differences.
 
-Snapshot `2026-10-18.1` is still the only source of sizes, limits, and enums. Pixel sizes are not copied into code.
+Snapshot `2026-10-18.1` is still the only source of sizes, limits, and enums. Pixel sizes are not copied into code. Play image type path segments are no longer an unverified snapshot row; the adapter uses the values named in [DECISIONS.md](../DECISIONS.md).
 
 ## Shipped path
 
-`detect_project` → `extract_design` → `preflight` → `render_screenshots` → `render_feature_graphic` → `build_metadata` → `map_store_differences` → `seal_packet` → `open_review` → `record_review_decision` → `submit` (dry-run, or confirmed only after approval of the current packet hash) → `monitor` / `get_packet` / `explain_store_error` / `rescue` → `export_launch_kit`.
+`detect_project` → `extract_design` → `preflight` → `render_screenshots` → `render_feature_graphic` → `build_metadata` → `map_store_differences` → `seal_packet` → `open_review` → `record_review_decision` → `submit` (dry-run by default; a live write only after the approval gate and credentials) → `monitor` / `get_packet` / `explain_store_error` / `rescue` → `export_launch_kit`.
 
 Both React Native and Flutter adapters write the same `Project`. Fixtures live in `fixtures/`. Rendering is satori, then `@resvg/resvg-js`, then sharp. That is the stack in the technical recommendations. It was not swapped.
 
@@ -26,41 +26,87 @@ Sixteen tools are registered. Fourteen match the technical recommendations. `ope
 | `seal_packet` | Implemented. Blockers save a draft (`submittable: false`, `stage: "draft"`). Practices covered by the snapshot crosswalk, with copy and privacy confirmed and no other blockers, seal (`submittable: true`, `stage: "sealed"`). |
 | `open_review` | Implemented. Writes `~/.agentship/packets/<id>/review.html` for a sealed packet or a draft and returns `{ path, url }` with a `file://` URL. Drafts are rendered and say NOT SUBMITTABLE. No server, no browser launch, no store call. |
 | `record_review_decision` | Implemented. Stores `approved` or `rejected` for one `packetHash`, with a timestamp, in SQLite and `review-decision.json`. |
-| `submit` | Dry-run and a request plan. A confirmed submit of a sealed packet without an `approved` decision for the current packet hash returns `needs_human` and `executed: []`. Never reports a store acceptance. |
-| `monitor` | State machine plus a mock script (`AGENTSHIP_MOCK_STATES`). No credentials means `needs_human`. |
+| `submit` | Dry-run and a request plan by default. A live write runs only when `dryRun` is false, `confirmSubmit` is true, the packet is sealed with no blockers, an `approved` decision matches the current packet hash, and that store's credentials are present. Every other case returns `needs_human` or `sealed` with `executed: []`. Each live HTTP step that finishes is stored in `submit_steps` and returned on `executed`. |
+| `monitor` | State machine. `AGENTSHIP_MOCK_STATES` still wins and skips the network. With credentials and recorded submit steps, one poll reads the Apple version or the Play track. No credentials means `needs_human`. |
 | `get_packet` | Read-only. It does not poll. |
-| `explain_store_error` | Implemented. Unknown text stays unknown. |
-| `rescue` | Child packet for metadata rejections. No child for `INVALID_BINARY`. |
+| `explain_store_error` | Implemented. Unknown text stays unknown. Common App Store Connect and Play error bodies are mapped. |
+| `rescue` | Child packet for metadata rejections. No child for `INVALID_BINARY`. When the parent has submit steps, the result includes `priorSubmission`. Rescue does not submit the child. |
 | `export_launch_kit` | Implemented. A sealed packet writes `~/.agentship/packets/<id>/launch-kit/` with `status.md`, `before-after/`, `preview.gif` when at least two screenshot frames exist, `post.md`, and `manifest.json`. A draft returns `launch_kit.not_approved` and writes nothing. No store call and no invented approval. |
 
-## Dry-run and credentials
+## Dry-run and the live gate
 
-`submit` defaults to `dryRun: true`. A packet that still has blockers returns `needs_human`. A submittable packet without `confirmSubmit` returns `sealed` and does not call a store. A confirmed submit (`dryRun: false` and `confirmSubmit: true`) of a sealed packet also returns `needs_human` with `executed: []` when no `approved` review decision matches the current packet hash.
+`submit` defaults to `dryRun: true`. A packet that still has blockers returns `needs_human`. A submittable packet without `confirmSubmit` returns `sealed` and does not call a store.
 
-Live behavior, only when the environment has the credential paths:
+A store request is sent only when all of these are true:
 
-- Apple: `GET /v1/apps` runs only when `AGENTSHIP_ALLOW_LIVE_WRITE=1`. The response is reported. No version is created and no review is submitted.
-- Google: opening an edit is a POST. `readPlayEdit` exists and is not called from `submit`. A Play credential cannot create an edit by surprise.
+1. `dryRun` is false.
+2. `confirmSubmit` is true.
+3. The packet is sealed and has no blockers.
+4. `record_review_decision` stored `approved` for the current packet content hash.
+5. The environment has that store's credential paths, and the key file exists.
+
+Missing any one of those leaves `executed` empty. There is no `AGENTSHIP_ALLOW_LIVE_WRITE` flag. The four conditions above, plus a sealed packet, are the gate.
+
+Credentials stay on paths in the environment:
+
+- Apple: `AGENTSHIP_APPLE_KEY_ID`, `AGENTSHIP_APPLE_ISSUER_ID`, `AGENTSHIP_APPLE_KEY_PATH` (a `.p8` file). The process signs an ES256 JWT with `node:crypto`.
+- Google: `AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH`. The process signs an RS256 assertion with `node:crypto` and exchanges it at `https://oauth2.googleapis.com/token`.
+
+Key material is not written into SQLite, a packet, or a log line. Error text is redacted before it is returned.
+
+`npm run smoke:live` (`scripts/live-smoke.ts`) is a manual read check. It is not part of `npm test` or CI. Apple calls `GET /v1/apps?limit=1`. Play opens an edit and deletes it. Play also needs `AGENTSHIP_PLAY_PACKAGE_NAME`.
 
 There is no Playwright path.
+
+## What a live submit does
+
+Apple, in order, resuming from `submit_steps` so a retry does not create a second version or a second screenshot:
+
+1. `GET /v1/apps?filter[bundleId]=`. `POST /v1/apps` is not called. A missing or ambiguous app is `apple.app_record.missing` or `apple.app_record.ambiguous`.
+2. Find or create the `appStoreVersions` row for the packet marketing version. A version already in `READY_FOR_REVIEW`, `WAITING_FOR_REVIEW`, `IN_REVIEW`, `PENDING_DEVELOPER_RELEASE`, `PENDING_APPLE_RELEASE`, `PROCESSING_FOR_APP_STORE`, or `READY_FOR_SALE` is adopted. Nothing is mutated and no second version is created.
+3. Patch release type and copyright. Write version localizations (description, keywords, promotional text, what's new, support URL, marketing URL) and app-info localizations (name, subtitle, privacy policy URL).
+4. Upload screenshots through `appScreenshotSets` and `appScreenshots`: reserve, PUT the upload operations, commit with the MD5 checksum. Display type is `APP_IPHONE_61` or `APP_IPAD_PRO_3GEN_129`. An unfinished screenshot is deleted and reserved again.
+5. Attach `buildId`, or the newest `VALID` build whose pre-release version matches the marketing version. No build is `submit.build_missing` and stops before a review submission. The version and screenshots already recorded stay.
+6. Create a review submission, add the version as an item, and submit it.
+
+Google Play, Android Publisher v3, also resumed from `submit_steps`:
+
+1. `edits.insert`. If that edit is gone on retry, one new edit is opened. If the listing hash differs from the hash stored on the first edit, the new edit is deleted and the result is `submit.drift`.
+2. `listings.update` per locale.
+3. Images: `phoneScreenshots`, `featureGraphic`, `icon`. A group is recorded only after every image of that type uploads. Resume deletes that type and uploads it again.
+4. Optional bundle upload when `playBundlePath` is set, then an optional track update when a version code is present. `release: manual` writes `draft`. `release: automatic` writes `completed`. Existing releases on the track are kept.
+5. `edits.validate`, then `edits.commit` with `changesInReviewBehavior=ERROR_IF_IN_REVIEW`. An in-review edit is not cancelled.
+6. Data safety, only after a successful commit, and only when privacy is confirmed and `play-data-safety.csv` is marked `# importable: yes` with data rows. Otherwise the step is `privacy.data_safety`. A failed POST is `privacy.data_safety.failed`, status `needs_human`, and the commit is kept.
+
+`executed` entries are `{ store, operation, resourceId, at }`.
+
+## Still a person
+
+These stay `needs_human` because the public write was not verified, or the packet does not carry the store's own form:
+
+- Apple privacy nutrition labels (`privacy.answers.checklist`). The snapshot row `apple_privacy_write_api` is still unverified. The packet sheet is the checklist.
+- Play Data safety when the packet CSV is the local projection. The write API exists (`POST .../dataSafety` with `{ safetyLabels }`) and accepts a Play Console export, which this packet does not produce unless marked importable.
+- Creating the App Store app record, and the first Play app plus its first bundle.
+- Agreements, export compliance, and a review demo account. The demo password in the packet is `[redacted]` and is not posted. Agreements and export compliance are surfaced only when an API error names them.
+- A missing processed Apple build, a locked Apple version, Play drift, and Play changes already in review.
 
 ## Divergences
 
 1. **Secrets.** Decision 14 specified an AES-256-GCM vault in SQLite. v1 keeps key material on paths in the environment and never logs it. Demo passwords are stored as `[redacted]`.
-2. **SQLite.** `node:sqlite` `DatabaseSync` on Node `>=22.13`. Node 22.14 still emits `ExperimentalWarning`. The bin and the npm scripts pass `--disable-warning=ExperimentalWarning`. `better-sqlite3` was skipped so the package does not need a native compile.
-3. **Play auth.** The technical recommendations originally named `google-auth-library`. v1 signs the service-account JWT with `jose` (RS256) and exchanges it at `https://oauth2.googleapis.com/token`. One JWT library covers both stores. The recommendation table now matches the code.
-4. **Privacy crosswalk.** `data_type_map` in the snapshot covers the Apple privacy labels and Play Data safety types from the pages fetched on 2026-10-18, in both directions. Verified rows project to both stores. Unverified rows (definition mismatches such as precise location, and types that exist on only one store) warn as `privacy.map.unverified` and do not block sealing. A practice id with no row still blocks as `privacy.unmapped`. An official label with no row still blocks as `privacy.map.incomplete`. Both messages name what is missing. Play CSV question ids are emitted only for ids in the Data safety help sample (`PSL_NAME` and the usage template). Apple privacy answers stay a checklist because the write endpoint is unverified. A fixture practice such as `email` can seal.
+2. **SQLite.** `node:sqlite` `DatabaseSync` on Node `>=22.13`. Node 22.14 still emits `ExperimentalWarning`. The bin and the npm scripts pass `--disable-warning=ExperimentalWarning`. `better-sqlite3` was skipped so the package does not need a native compile. Live submit progress is the `submit_steps` table in that database.
+3. **Store auth.** The technical recommendations originally named `google-auth-library`, then `jose`. v1 signs both JWTs with `node:crypto` and exchanges the Play assertion at `https://oauth2.googleapis.com/token`. `jose` is not a direct dependency. The recommendation table now matches the code.
+4. **Privacy crosswalk.** `data_type_map` in the snapshot covers the Apple privacy labels and Play Data safety types from the pages fetched on 2026-10-18, in both directions. Verified rows project to both stores. Unverified rows (definition mismatches such as precise location, and types that exist on only one store) warn as `privacy.map.unverified` and do not block sealing. A practice id with no row still blocks as `privacy.unmapped`. An official label with no row still blocks as `privacy.map.incomplete`. Both messages name what is missing. Play CSV question ids are emitted only for ids in the Data safety help sample (`PSL_NAME` and the usage template). Apple privacy answers stay a checklist because the write endpoint is unverified. A fixture practice such as `email` can seal. That fixture CSV is not marked importable, so a live Play submit leaves Data safety as a checklist.
 5. **`storeHints`.** Privacy, support, copyright, Play icon, and locales enter through `agentship.project.json` or `expo.extra`. The original `Project` sketch did not have that field.
 6. **`seal_packet` output.** The handler returns the manifest. The spec sketch returned `manifestHash` only. The id is still the hash of the canonical manifest with `id` and `createdAt` removed. Undefined fields are omitted from that canonical form, so the hash is unchanged after the manifest is stored as JSON. Asset paths inside that hash are relative.
 7. **iOS permission scan.** Package names (`expo-camera`, `image_picker`, and a short list of the same kind), not a full AST of the app.
 8. **Feature-graphic safe area.** The center 80% is a heuristic in `src/render/layout.ts` (`FEATURE_GRAPHIC_CENTER_RATIO`). It is not a store measurement.
 9. **`map_store_differences`.** Optional `projectRoot` is extra input so the practices can be saved. The spec input did not include it.
-10. **Monitor wait.** `waitMs` is capped at 30 minutes and the loop runs only when `AGENTSHIP_MOCK_STATES` is set. A wait without credentials cannot spin.
-11. **Launch Kit gate.** SPEC.md exports only when internal status is `approved` or `released`, and returns `launch_kit.not_approved` for every earlier state, including `in_review`. v1 `submit` never records a store acceptance, and this tool does not write one. A packet with `stage: "sealed"` exports. A draft returns `launch_kit.not_approved` and writes nothing. `status.md` says "Approved, not released." when every recorded status is `approved`, "Released." when every recorded status is `released`, and does not use those labels when no approval is recorded. Source captures are not stored on the packet, so `before-after/` copies the rendered assets in packet order and names the capture id. The tool result adds `manifest` next to the spec's `dir` and `files`. Listing copy and the local checklist live in `status.md`. The spec did not define separate files for them. `preview.gif` holds each frame for 1 second, keeps the long side at or under 1200 px, and stays under 15 MB. That cap is stated in `status.md`.
+10. **Monitor wait.** `waitMs` is capped at 30 minutes and the loop runs only when `AGENTSHIP_MOCK_STATES` is set. A live poll is one read per `monitor` call. A wait without credentials cannot spin.
+11. **Launch Kit gate.** SPEC.md exports only when internal status is `approved` or `released`, and returns `launch_kit.not_approved` for every earlier state, including `in_review`. A packet with `stage: "sealed"` exports. A draft returns `launch_kit.not_approved` and writes nothing. A live submit can record `submitted`. That status is not treated as store approval, and Launch Kit does not write one. `status.md` says "Approved, not released." when every recorded status is `approved`, "Released." when every recorded status is `released`, and does not use those labels when no approval is recorded. Source captures are not stored on the packet, so `before-after/` copies the rendered assets in packet order and names the capture id. The tool result adds `manifest` next to the spec's `dir` and `files`. Listing copy and the local checklist live in `status.md`. The spec did not define separate files for them. `preview.gif` holds each frame for 1 second, keeps the long side at or under 1200 px, and stays under 15 MB. That cap is stated in `status.md`.
 12. **Pre-submission review.** `open_review` writes one HTML file with inline CSS and JS. It does not start a server and does not open a browser. Images use paths relative to `review.html` (`assets/...`), not base64, so the page stays small and still works from `file://`. A `file://` page cannot write the approval. `record_review_decision` persists `{ packetId, decision, packetHash, recordedAt }` in the `review_decisions` table and mirrors the packet's decisions to `review-decision.json`. `packetHash` is the SHA-256 of the canonical manifest with `id` and `createdAt` removed. On an unmodified packet that hash equals the packet id. `submit` with `dryRun: false` and `confirmSubmit: true` on a sealed packet returns `needs_human` and `executed: []` unless an `approved` row exists for the current hash. A mismatched or rejected decision does not count. Dry-run behavior is unchanged. A draft is not refused: the page is written and says NOT SUBMITTABLE. These two tools are not in the technical recommendations' list of fourteen.
+13. **Apple screenshot class.** Apple does not publish a pixel-to-enum table. The adapter sends `APP_IPHONE_61` for the snapshot Dynamic Island medium sizes and `APP_IPAD_PRO_3GEN_129` for the 13-inch sizes. A dimension rejection stays an asset error. See [DECISIONS.md](../DECISIONS.md).
+14. **Play image types.** `phoneScreenshots`, `featureGraphic`, and `icon` come from the Android Publisher `AppImageType` reference. The snapshot no longer lists `play_image_type_enum` as unverified.
 
 ## Still out of scope
 
-Real credential-based submission stays deferred. `submit` does not create an Apple version, does not submit a review, and does not open a Play edit. Missing store credentials return `needs_human` with `executed: []`. A dry-run of an already submittable packet returns `sealed` and does not call a store.
-
-Hosted watcher, Postgres, Redis, browser submission, promising a review outcome, and any store write that is not the disarmed Apple GET above are also out of scope. The Launch Kit export does not submit, post, or mark a packet approved.
+Hosted watcher, Postgres, Redis, browser submission, promising a review outcome, compiling or signing a binary, creating an Apple or Google account, and writing Apple privacy nutrition labels. The Launch Kit export does not submit, post, or mark a packet approved.

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { importPKCS8, SignJWT } from 'jose';
+import { existsSync } from 'node:fs';
 import { type PacketManifest, type Store, sha256 } from '../domain.js';
+import { fetchHttpClient } from './http.js';
+import { exchangePlayToken, signAppleJwt, signPlayAssertion } from './jwt.js';
 
 export type StoreRequest = {
   method: 'GET' | 'POST' | 'PATCH' | 'PUT';
@@ -86,7 +87,7 @@ export function planFor(manifest: PacketManifest, store: Store): StorePlan {
       {
         method: 'POST',
         url: `https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/${encodeURIComponent(applicationId)}/edits/{editId}/listings/{locale}/{imageType}`,
-        note: 'imageType is unverified (snapshot id play_image_type_enum). The file is in the packet; the path segment is not hardcoded as a fact.',
+        note: 'imageType is phoneScreenshots, featureGraphic, or icon. Confirmed on the Android Publisher edits.images reference. Not sent on a dry-run.',
       },
     ],
   };
@@ -94,18 +95,6 @@ export function planFor(manifest: PacketManifest, store: Store): StorePlan {
 
 export function requestHash(plan: StorePlan): string {
   return sha256(JSON.stringify(plan.requests));
-}
-
-export async function signAppleJwt(creds: AppleCreds): Promise<string> {
-  const keyPem = readFileSync(creds.keyPath, 'utf8');
-  const key = await importPKCS8(keyPem, 'ES256');
-  const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({ aud: 'appstoreconnect-v1' })
-    .setProtectedHeader({ alg: 'ES256', kid: creds.keyId, typ: 'JWT' })
-    .setIssuer(creds.issuerId)
-    .setIssuedAt(now)
-    .setExpirationTime(now + 19 * 60)
-    .sign(key);
 }
 
 export async function readAppleApp(bundleId: string): Promise<{ status: number; body: string }> {
@@ -128,8 +117,8 @@ export async function readPlayEdit(
   if (!creds) {
     return { status: 0, body: 'credentials missing' };
   }
-  const token = await signPlayJwt(creds.serviceAccountPath);
-  const access = await exchangeGoogleToken(token);
+  const token = signPlayAssertion(creds.serviceAccountPath);
+  const access = await exchangePlayToken(token, fetchHttpClient(), []);
   const response = await fetch(
     `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(applicationId)}/edits`,
     {
@@ -139,43 +128,6 @@ export async function readPlayEdit(
     },
   );
   return { status: response.status, body: await response.text() };
-}
-
-async function signPlayJwt(serviceAccountPath: string): Promise<string> {
-  const parsed = JSON.parse(readFileSync(serviceAccountPath, 'utf8')) as {
-    client_email?: string;
-    private_key?: string;
-  };
-  if (!parsed.client_email || !parsed.private_key) {
-    throw new Error('Play service account JSON is missing client_email or private_key');
-  }
-  const key = await importPKCS8(parsed.private_key, 'RS256');
-  const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({ scope: 'https://www.googleapis.com/auth/androidpublisher' })
-    .setProtectedHeader({ alg: 'RS256', typ: 'JWT' })
-    .setIssuer(parsed.client_email)
-    .setSubject(parsed.client_email)
-    .setAudience('https://oauth2.googleapis.com/token')
-    .setIssuedAt(now)
-    .setExpirationTime(now + 3600)
-    .sign(key);
-}
-
-async function exchangeGoogleToken(signed: string): Promise<string> {
-  const body = new URLSearchParams({
-    grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-    assertion: signed,
-  });
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-  });
-  const json = (await response.json()) as { access_token?: string };
-  if (!json.access_token) {
-    throw new Error(`Play token exchange failed with HTTP ${response.status}`);
-  }
-  return json.access_token;
 }
 
 function readIdentity(manifest: PacketManifest, field: 'bundleId' | 'applicationId'): string {

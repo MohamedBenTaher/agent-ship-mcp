@@ -321,10 +321,6 @@ unverified:
     do_not: >
       Use a single counter. Reject a string if either Unicode code-point
       length or UTF-16 length exceeds the published maximum.
-  - id: play_image_type_enum
-    claim: Exact imageType path values (phoneScreenshots, featureGraphic, icon).
-    until: Read the edits.images resource reference.
-    do_not: Hardcode the enum from memory in the adapter. Generate it from the pinned API schema.
   - id: guideline_5_1_1_wording
     claim: The current sentence of App Review Guideline 5.1.1.
     until: Re-read the guideline before quoting it in a finding message.

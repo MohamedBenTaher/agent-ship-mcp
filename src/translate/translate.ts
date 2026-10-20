@@ -97,14 +97,159 @@ const RULES: Rule[] = [
     ],
   },
   {
-    test: (text, code) => code === '401' || /\b401\b|unauthorized|invalid jwt/i.test(text),
+    test: (text) =>
+      /screenshot display type|dimensions of .{0,40}screenshot|wrong image dimension|feature graphic must be/i.test(
+        text,
+      ),
+    class: 'asset_spec',
+    summary: 'A screenshot or graphic is the wrong size for the store slot.',
+    actions: [
+      {
+        target: 'asset',
+        instruction: 'Re-render the slot at the snapshot size, then resubmit the same packet.',
+        resubmit: true,
+      },
+    ],
+  },
+  {
+    test: (text) =>
+      /REQUIRED_AGREEMENTS_MISSING|license agreement has not been accepted|agreements are missing/i.test(
+        text,
+      ),
+    class: 'precondition',
+    summary: 'App Store Connect agreements are incomplete.',
+    actions: [
+      {
+        target: 'human',
+        instruction:
+          'Accept the agreements in App Store Connect. This tool does not accept legal agreements.',
+        resubmit: false,
+      },
+    ],
+  },
+  {
+    test: (text) =>
+      /ENTITY_ERROR\.ATTRIBUTE\.(INVALID|REQUIRED)|is not a valid value for the specified attribute/i.test(
+        text,
+      ),
+    class: 'validation',
+    summary: 'App Store Connect rejected a field value.',
+    actions: [
+      {
+        target: 'metadata',
+        instruction: 'Correct the named field on the packet and resubmit.',
+        resubmit: true,
+      },
+    ],
+  },
+  {
+    test: (text) => /STATE_ERROR|ENTITY_STATE_INVALID|not in the correct state/i.test(text),
+    class: 'precondition',
+    summary: 'The App Store version is not in a state that accepts this change.',
+    actions: [
+      {
+        target: 'human',
+        instruction:
+          'Read the version state in App Store Connect. Do not create a second version for the same packet.',
+        resubmit: false,
+      },
+    ],
+  },
+  {
+    test: (text) => /CHANGES_ALREADY_IN_REVIEW|already have changes in review/i.test(text),
+    class: 'precondition',
+    summary: 'Google Play already has changes in review.',
+    actions: [
+      {
+        target: 'human',
+        instruction:
+          'Wait for the current review to finish, or cancel it in Play Console. This submit does not cancel an in-review edit.',
+        resubmit: false,
+      },
+    ],
+  },
+  {
+    test: (text) =>
+      /Package not found|applicationNotFound|The application could not be found/i.test(text),
+    class: 'precondition',
+    summary: 'Google Play has no app for this package name.',
+    actions: [
+      {
+        target: 'human',
+        instruction:
+          'Create the Play app and upload one bundle in the console before submitting again.',
+        resubmit: false,
+      },
+    ],
+  },
+  {
+    test: (text) =>
+      /version code \d+ has already been used|version code that has already been used/i.test(text),
+    class: 'validation',
+    summary: 'That Play version code is already used.',
+    actions: [
+      {
+        target: 'build',
+        instruction: 'Pass a new version code for a bundle that is not already on a track.',
+        resubmit: false,
+      },
+    ],
+  },
+  {
+    test: (text) =>
+      /upload an APK or Android App Bundle|You need to upload an APK|apkNotificationMessageKey/i.test(
+        text,
+      ),
+    class: 'precondition',
+    summary: 'Play refused the edit because the app has no bundle yet.',
+    actions: [
+      {
+        target: 'human',
+        instruction: 'Upload the first app bundle in Play Console. This tool does not compile one.',
+        resubmit: false,
+      },
+    ],
+  },
+  {
+    test: (text) => /edit has expired|This Edit has been deleted|editExpired/i.test(text),
+    class: 'transient',
+    summary: 'The Play edit expired or was discarded.',
+    actions: [
+      {
+        target: 'human',
+        instruction:
+          'Retry the same packet. Submit opens a fresh edit and stops if the console base has drifted.',
+        resubmit: false,
+      },
+    ],
+  },
+  {
+    test: (text) => /language .{0,60} is not supported|invalid language code/i.test(text),
+    class: 'validation',
+    summary: 'The store does not accept that locale.',
+    actions: [
+      {
+        target: 'metadata',
+        field: 'locale',
+        instruction: 'Remove the unsupported locale and resubmit.',
+        resubmit: true,
+      },
+    ],
+  },
+  {
+    test: (text, code) =>
+      code === '401' ||
+      code === '403' ||
+      /\b401\b|unauthorized|invalid jwt|PERMISSION_DENIED|The caller does not have permission/i.test(
+        text,
+      ),
     class: 'auth',
     summary: 'The store rejected the API credential.',
     actions: [
       {
         target: 'human',
         instruction:
-          'Replace the App Store Connect key or the Play service account. Do not send an account password.',
+          'Replace the App Store Connect key or invite the Play service account. Do not send an account password.',
         resubmit: false,
       },
     ],

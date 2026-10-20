@@ -2,6 +2,7 @@ import path from 'node:path';
 import {
   appendStatus,
   latestStatuses,
+  listSubmitSteps,
   loadPacket,
   loadWork,
   saveAttempt,
@@ -44,13 +45,9 @@ import {
   recordReviewDecision,
 } from './review/decision.js';
 import { writeReviewPage } from './review/page.js';
-import {
-  appleCredsFromEnv,
-  planFor,
-  playCredsFromEnv,
-  readAppleApp,
-  requestHash,
-} from './stores/clients.js';
+import { appleCredsFromEnv, planFor, playCredsFromEnv, requestHash } from './stores/clients.js';
+import { fetchHttpClient, type HttpClient } from './stores/http.js';
+import { type ExecutedStep, pollLiveStore, runLiveStore } from './stores/live.js';
 import { explainStoreError, rescueAllowed, type Translation } from './translate/translate.js';
 
 const RESCUE_LIMIT = 4;
@@ -247,6 +244,12 @@ export async function runSubmit(input: {
   dryRun: boolean;
   confirmSubmit: boolean;
   release: 'manual' | 'automatic';
+  buildId?: string;
+  playVersionCode?: number;
+  playTrack?: string;
+  playBundlePath?: string;
+  http?: HttpClient;
+  now?: () => Date;
 }): Promise<{
   results: Array<{
     store: Store;
@@ -256,6 +259,7 @@ export async function runSubmit(input: {
     credentials: 'present' | 'missing';
     dryRun: boolean;
     submittable: boolean;
+    executed: ExecutedStep[];
   }>;
 }> {
   const loaded = loadPacket(input.packetId);
@@ -269,7 +273,15 @@ export async function runSubmit(input: {
     const key = input.dryRun ? `${input.packetId}:${store}:dry` : `${input.packetId}:${store}`;
     const manualSteps = manualStepsFor(loaded.manifest, store, plan.credentials);
     let status: InternalStatus = 'needs_human';
-    const executed: string[] = [];
+    let executed: ExecutedStep[] = [];
+    let remoteIds: Record<string, string> = {};
+    const live =
+      loaded.manifest.submittable &&
+      blockers(loaded.manifest.preflight).length === 0 &&
+      !input.dryRun &&
+      input.confirmSubmit &&
+      gap.kind === 'ok' &&
+      plan.credentials === 'present';
     if (!loaded.manifest.submittable || blockers(loaded.manifest.preflight).length > 0) {
       status = 'needs_human';
     } else if (input.dryRun || !input.confirmSubmit) {
@@ -288,31 +300,32 @@ export async function runSubmit(input: {
             ? 'Set AGENTSHIP_APPLE_KEY_ID, AGENTSHIP_APPLE_ISSUER_ID, and AGENTSHIP_APPLE_KEY_PATH. No Apple ID password is accepted.'
             : 'Set AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH. No Google account password is accepted.',
       });
-    } else if (process.env.AGENTSHIP_ALLOW_LIVE_WRITE !== '1') {
-      status = 'needs_human';
-      manualSteps.unshift({
-        title: 'Dry-run only',
-        detail:
-          'Credentials are present. v1 does not send a review submission unless AGENTSHIP_ALLOW_LIVE_WRITE=1, and even then it only verifies the Apple app record with a GET.',
+    } else if (live) {
+      saveAttempt({
+        key,
+        packetId: input.packetId,
+        store,
+        dryRun: false,
+        status: 'submitting',
+        requestHash: requestHash(plan),
+        responseHash: sha256('submitting'),
+        remoteIds: {},
       });
-    } else if (store === 'apple') {
-      const bundle =
-        (loaded.manifest.project.identity as { ios?: { bundleId?: string } } | undefined)?.ios
-          ?.bundleId ?? '';
-      const response = await readAppleApp(bundle);
-      executed.push('GET /v1/apps');
-      status = response.status >= 200 && response.status < 300 ? 'needs_human' : 'failed_retryable';
-      manualSteps.unshift({
-        title: 'Read completed',
-        detail: `App Store Connect responded HTTP ${response.status}. No version was created and no review was submitted.`,
+      const result = await runLiveStore({
+        manifest: loaded.manifest,
+        store,
+        http: input.http ?? fetchHttpClient(),
+        now: input.now,
+        release: input.release,
+        buildId: input.buildId,
+        playVersionCode: input.playVersionCode,
+        playTrack: input.playTrack,
+        playBundlePath: input.playBundlePath,
       });
-    } else {
-      status = 'needs_human';
-      manualSteps.unshift({
-        title: 'Play write not sent',
-        detail:
-          'Opening a Play edit is a write. v1 leaves that call unwired in the default submit path so a credential cannot create an edit by surprise.',
-      });
+      status = result.status;
+      executed = result.executed;
+      remoteIds = result.remoteIds;
+      manualSteps.unshift(...result.manualSteps);
     }
     saveAttempt({
       key,
@@ -321,13 +334,13 @@ export async function runSubmit(input: {
       dryRun: input.dryRun || !input.confirmSubmit,
       status,
       requestHash: requestHash(plan),
-      responseHash: sha256(status),
-      remoteIds: {},
+      responseHash: sha256(`${status}:${JSON.stringify(remoteIds)}`),
+      remoteIds,
     });
     results.push({
       store,
       status,
-      remoteIds: {},
+      remoteIds,
       manualSteps,
       credentials: plan.credentials,
       dryRun: input.dryRun || !input.confirmSubmit,
@@ -341,7 +354,10 @@ export async function runSubmit(input: {
   return { results };
 }
 
-export function runMonitor(packetId: string): {
+export async function runMonitor(
+  packetId: string,
+  options?: { http?: HttpClient },
+): Promise<{
   states: Array<{
     store: Store;
     internal: InternalStatus;
@@ -351,7 +367,7 @@ export function runMonitor(packetId: string): {
     credentialsNeeded: boolean;
     launchKit: boolean;
   }>;
-} {
+}> {
   const loaded = loadPacket(packetId);
   if (!loaded) {
     throw new Error(`No packet ${packetId}`);
@@ -361,7 +377,8 @@ export function runMonitor(packetId: string): {
     const script = process.env.AGENTSHIP_MOCK_STATES;
     const credentialsNeeded = store === 'apple' ? !appleCredsFromEnv() : !playCredsFromEnv();
     let raw = 'local';
-    let source: 'mock' | 'local' = 'local';
+    let source: 'mock' | 'local' | 'store' = 'local';
+    let internal: InternalStatus = credentialsNeeded ? 'needs_human' : 'unknown';
     if (script) {
       const sequence = script
         .split(',')
@@ -370,9 +387,19 @@ export function runMonitor(packetId: string): {
       const index = Math.min(statusCount(packetId, store), Math.max(sequence.length - 1, 0));
       raw = sequence[index] ?? 'local';
       source = 'mock';
+      internal = mapStoreState(store, raw);
+    } else if (!credentialsNeeded && listSubmitSteps(packetId, store).length > 0) {
+      const polled = await pollLiveStore({
+        manifest: loaded.manifest,
+        store,
+        http: options?.http ?? fetchHttpClient(),
+      });
+      if (polled) {
+        raw = polled.raw;
+        internal = polled.internal;
+        source = 'store';
+      }
     }
-    const internal =
-      source === 'mock' ? mapStoreState(store, raw) : credentialsNeeded ? 'needs_human' : 'unknown';
     const changed = appendStatus({
       packetId,
       store,
@@ -406,7 +433,11 @@ export async function runRescue(input: {
   rawText: string;
   confirmCopy: boolean;
   confirmPrivacy: boolean;
-}): Promise<{ packetId?: string; stopped?: { reason: string; translation: Translation } }> {
+}): Promise<{
+  packetId?: string;
+  priorSubmission?: { store: Store; executed: ExecutedStep[] };
+  stopped?: { reason: string; translation: Translation };
+}> {
   const loaded = loadPacket(input.packetId);
   if (!loaded) {
     throw new Error(`No packet ${input.packetId}`);
@@ -457,7 +488,16 @@ export async function runRescue(input: {
     parent: loaded.manifest,
   });
   savePacket(key, sealed.manifest);
-  return { packetId: sealed.manifest.id };
+  const prior = listSubmitSteps(input.packetId, input.store).map((step) => ({
+    store: input.store,
+    operation: step.operation,
+    resourceId: step.resourceId,
+    at: step.createdAt,
+  }));
+  return {
+    packetId: sealed.manifest.id,
+    ...(prior.length > 0 ? { priorSubmission: { store: input.store, executed: prior } } : {}),
+  };
 }
 
 async function requireProject(projectRoot: string): Promise<Project> {

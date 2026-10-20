@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/MohamedBenTaher/agent-ship-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/MohamedBenTaher/agent-ship-mcp/actions/workflows/ci.yml)
 
-AgentShipMCP gets one React Native or Flutter app submitted to the App Store and Google Play. The app already exists and already builds. This package prepares the store packet, dry-runs the submission, and watches status through a local state machine.
+AgentShipMCP gets one React Native or Flutter app submitted to the App Store and Google Play. The app already exists and already builds. This package prepares the store packet, dry-runs the submission, and, after a human approves that exact packet, submits it with the developer's API credentials.
 
 v1 is a local stdio MCP server. There is no account and no hosted queue. It does not compile, sign, or edit the app.
 
-The product contract is [docs/SPEC.md](docs/SPEC.md). What this tree actually implements, including dry-run limits, is [docs/V1_STATUS.md](docs/V1_STATUS.md).
+The product contract is [docs/SPEC.md](docs/SPEC.md). What this tree actually implements, including the live-submit gate, is [docs/V1_STATUS.md](docs/V1_STATUS.md).
 
 ## Run it
 
@@ -48,16 +48,36 @@ After publish, the same bin is:
 
 State and packets go to `AGENTSHIP_HOME`, or `~/.agentship` when that variable is unset. The directory is created mode `0700` when the process is allowed to.
 
-Store credentials, when you have them, are paths in the environment. They are not written into the repo or into a packet.
+Store credentials, when you have them, are paths in the environment. They are not written into the repo, into SQLite, or into a packet. The process signs tokens locally and redacts key material from errors.
+
+App Store Connect uses a team API key. In App Store Connect, Users and Access → Integrations → App Store Connect API, create a key that can manage the app, then point the environment at it:
 
 ```bash
-export AGENTSHIP_APPLE_KEY_ID="..."
-export AGENTSHIP_APPLE_ISSUER_ID="..."
-export AGENTSHIP_APPLE_KEY_PATH="/absolute/path/AuthKey.p8"
+export AGENTSHIP_APPLE_KEY_ID="the key id"
+export AGENTSHIP_APPLE_ISSUER_ID="the issuer id"
+export AGENTSHIP_APPLE_KEY_PATH="/absolute/path/AuthKey_XXXXXXXX.p8"
+```
+
+The `.p8` file is the ES256 private key. An Apple ID password is not accepted.
+
+Google Play uses a service-account JSON file. In Play Console, invite that service-account email on the app, then:
+
+```bash
 export AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH="/absolute/path/play-service-account.json"
 ```
 
-Without those variables, `submit` returns the request plan and `credentials: "missing"`. It does not invent a store response. Live Apple `GET /v1/apps` also requires `AGENTSHIP_ALLOW_LIVE_WRITE=1`. Play edit creation is not called from `submit`.
+A Google account password is not accepted.
+
+Without those variables, `submit` returns the request plan and `credentials: "missing"`. It does not invent a store response. A live write also requires `dryRun: false`, `confirmSubmit: true`, a sealed packet, and an `approved` review decision for the current packet hash. Any missing piece returns `needs_human` or `sealed` with `executed: []`.
+
+To check that the credentials can read the stores, without submitting:
+
+```bash
+export AGENTSHIP_PLAY_PACKAGE_NAME="com.example.app"   # Play only
+npm run smoke:live
+```
+
+`scripts/live-smoke.ts` lists one page of App Store Connect apps, and for Play it opens an edit and deletes it. It is not run by `npm test` or CI. It prints HTTP status and counts, not tokens.
 
 ## Tools
 
@@ -73,7 +93,7 @@ Implemented:
 - `seal_packet`
 - `open_review`
 - `record_review_decision`
-- `submit` (dry-run packet and request plan; confirmed submit requires review approval)
+- `submit` (dry-run by default; a live write needs the approval gate and credentials)
 - `monitor`
 - `get_packet`
 - `explain_store_error`
@@ -90,7 +110,7 @@ npm run build
 npm run e2e
 ```
 
-`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, Launch Kit export, and the pre-submission review page. `npm run e2e` starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit → review page against `fixtures/react-native-basic` and `fixtures/flutter-basic`.
+`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, Launch Kit export, the pre-submission review page, and live submit with a mocked HTTP client. No test calls Apple or Google. `npm run e2e` starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit → review page against `fixtures/react-native-basic` and `fixtures/flutter-basic`. `npm run smoke:live` is the manual credential check and is not part of CI.
 
 ## Pipeline
 
@@ -99,10 +119,14 @@ npm run e2e
 3. **Screenshot studio** renders the snapshot sizes from the app's own colors, type, logo, and captures.
 4. **Metadata pack** drafts the fields the packet can carry, and writes a copy sheet for the fields the APIs do not accept yet.
 5. **Review** the packet on a local HTML page, then record an approval for that exact content hash.
-6. **Submit** the sealed packet as a dry-run unless credentials, an explicit live flag, and a matching review approval are present.
-7. **Monitor** local or mocked status until a terminal state, then translate a rejection into a change list.
+6. **Submit** the sealed packet. The default is a dry-run. A live call runs only when `dryRun` is false, `confirmSubmit` is true, the recorded approval matches the current packet hash, and that store's credentials are present.
+7. **Monitor** local, mocked, or polled status, then translate a rejection into a change list.
 
 `open_review` writes `review.html` in the packet directory and returns a `file://` URL. It does not start a server and does not open a browser. Images are relative paths next to that file. The page cannot record the decision itself: `file://` cannot write into the packet store. `record_review_decision` stores the human decision for one content hash. A confirmed submit without an `approved` decision for the current hash returns `needs_human` and does not call a store. A dry-run does not require that approval. A draft review page is still written and says NOT SUBMITTABLE.
+
+A live `submit` records each finished store call in `executed` (`store`, `operation`, `resourceId`, `at`) and in SQLite. Calling `submit` again after a partial failure reuses those rows: it does not create a second App Store version or a second Play edit for the same packet. `monitor` reads the recorded version or track when credentials are present. `AGENTSHIP_MOCK_STATES` still replaces that poll. Apple privacy nutrition labels stay a checklist. Play Data safety is posted only when the packet CSV is marked importable; otherwise it stays a checklist next to `play-data-safety.csv`.
+
+Optional `submit` fields for a live call: `buildId` (an already-uploaded App Store build), `playVersionCode`, `playTrack` (defaults to `production` when a version code is set), and `playBundlePath` (an `.aab` you already built). The tool does not compile one.
 
 Launch Kit writes a local folder from a sealed packet: status, before/after images, a preview GIF, and a post draft. It does not contact a store and it does not post. A draft packet is refused. See [the spec](docs/SPEC.md) and the gate note in [v1 status](docs/V1_STATUS.md).
 
@@ -135,7 +159,7 @@ The full boundary is in [the spec](docs/SPEC.md#anti-jobs) and [decisions](DECIS
 | [docs/TECHNICAL_RECOMMENDATIONS.md](docs/TECHNICAL_RECOMMENDATIONS.md) | Stack, MCP tools, data model, milestones. |
 | [docs/STORE_DIFFERENCES.md](docs/STORE_DIFFERENCES.md) | Apple versus Google, and what the engine does with each difference. |
 | [docs/requirements/snapshot.yaml](docs/requirements/snapshot.yaml) | Normative sizes, limits, and enums. Snapshot `2026-10-18.1`. |
-| [docs/V1_STATUS.md](docs/V1_STATUS.md) | What shipped, what is dry-run, and where the code diverges. |
+| [docs/V1_STATUS.md](docs/V1_STATUS.md) | What shipped, the live-submit gate, and where the code diverges. |
 | [DECISIONS.md](DECISIONS.md) | Decisions that should not be relitigated during implementation. |
 | [LICENSE](LICENSE) | MIT. Rationale in [DECISIONS.md](DECISIONS.md). |
 
