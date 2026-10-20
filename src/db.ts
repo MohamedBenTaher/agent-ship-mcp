@@ -1,6 +1,6 @@
 import { chmodSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import type { PacketManifest } from './domain.js';
+import type { PacketManifest, Project } from './domain.js';
 import { dbPath } from './home.js';
 
 const SCHEMA = `
@@ -88,6 +88,49 @@ export function withDb<T>(fn: (db: DatabaseSync) => T): T {
   } finally {
     db.close();
   }
+}
+
+export function saveProjectRecord(projectKey: string, project: Project): void {
+  withDb((db) => {
+    db.prepare(
+      `insert into projects (project_key, framework, display_name, updated_at, project_json)
+       values (?, ?, ?, ?, ?)
+       on conflict(project_key) do update set
+         framework = excluded.framework,
+         display_name = excluded.display_name,
+         updated_at = excluded.updated_at,
+         project_json = excluded.project_json`,
+    ).run(
+      projectKey,
+      project.framework,
+      project.identity.displayName,
+      new Date().toISOString(),
+      JSON.stringify(project),
+    );
+  });
+}
+
+export function loadProjectRecord(
+  projectKey: string,
+): { framework: string; displayName: string } | undefined {
+  return withDb((db) => {
+    const row = db
+      .prepare('select framework, display_name from projects where project_key = ?')
+      .get(projectKey) as { framework: string; display_name: string } | undefined;
+    if (!row) {
+      return undefined;
+    }
+    return { framework: row.framework, displayName: row.display_name };
+  });
+}
+
+export function tableNames(): string[] {
+  return withDb((db) => {
+    const rows = db.prepare("select name from sqlite_master where type = 'table'").all() as Array<{
+      name: string;
+    }>;
+    return rows.map((row) => row.name);
+  });
 }
 
 export function saveWork(projectKey: string, kind: string, payload: unknown): void {

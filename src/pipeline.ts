@@ -9,6 +9,7 @@ import {
   loadWork,
   saveAttempt,
   savePacket,
+  saveProjectRecord,
   saveWork,
   statusCount,
 } from './db.js';
@@ -104,6 +105,7 @@ export async function detectProject(projectRoot: string): Promise<{
   findings.push(...read.findings, ...design.findings);
   const key = projectKey(project.root);
   saveWork(key, 'project', project);
+  saveProjectRecord(key, project);
   return { candidates: [{ root: project.root, framework }], chosen: project, findings };
 }
 
@@ -114,7 +116,9 @@ export async function extractProjectDesign(
   const project = await requireProject(projectRoot);
   const design = await extractDesign(project, backgroundPath);
   const next = { ...project, design: design.tokens };
-  saveWork(projectKey(project.root), 'project', next);
+  const key = projectKey(project.root);
+  saveWork(key, 'project', next);
+  saveProjectRecord(key, next);
   return design;
 }
 

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   type Asset,
   blockers,
+  canonicalize,
   type DataPractice,
   type Finding,
   finding,
@@ -99,9 +100,7 @@ export async function sealPacket(input: SealInput): Promise<{
     project: publicProject(input.project),
     stores: input.stores,
     locales: input.locales,
-    tokensHash: sha256(
-      JSON.stringify(input.project.design.color) + input.project.design.font.family,
-    ),
+    tokensHash: designHash(input.project),
     metadata,
     assets: relativeAssets,
     review: packetReview(input.reviewContact, input.demoAccount?.username),
@@ -258,6 +257,23 @@ function nestMetadata(drafts: MetadataDraft[]): PacketManifest['metadata'] {
   return metadata;
 }
 
+function designHash(project: Project): string {
+  const design = project.design;
+  return sha256(
+    canonicalize({
+      color: design.color,
+      family: design.font.family,
+      files: design.font.files.map((file) => ({ weight: file.weight, sha256: file.sha256 })),
+      bundledFallback: design.font.bundledFallback,
+      substitution: design.font.substitution,
+      spacing: design.spacing,
+      radius: design.radius,
+      logo: design.logo?.sha256,
+      background: design.backgroundOverride?.sha256,
+    }),
+  );
+}
+
 function publicProject(project: Project): Record<string, unknown> {
   return {
     framework: project.framework,
@@ -275,7 +291,14 @@ function publicProject(project: Project): Record<string, unknown> {
       source: project.design.source,
       color: project.design.color,
       fontFamily: project.design.font.family,
+      fontFiles: project.design.font.files.map((file) => ({
+        weight: file.weight,
+        sha256: file.sha256,
+      })),
       bundledFallback: project.design.font.bundledFallback,
+      ...(project.design.font.substitution
+        ? { fontSubstitution: project.design.font.substitution }
+        : {}),
       spacing: project.design.spacing,
       radius: project.design.radius,
       logoSha256: project.design.logo?.sha256,
