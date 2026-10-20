@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Asset, assertNever, canonicalize, type PacketManifest, sha256 } from '../domain.js';
 import { packetDir } from '../home.js';
+import { playCsvIsImportable } from '../privacy/project.js';
 import {
   asRecord,
   type HttpClient,
@@ -30,6 +31,7 @@ export type PlaySubmitInput = {
   playVersionCode?: number;
   playTrack?: string;
   playBundlePath?: string;
+  playDataSafetyFiled?: boolean;
 };
 
 export type PlaySubmitResult = {
@@ -64,7 +66,7 @@ async function runPlay(input: PlaySubmitInput): Promise<PlaySubmitResult> {
   if (recall(book, 'google.commit')) {
     await fileDataSafety(input, book, packageName, manual);
     return {
-      stopped: dataSafetyFailed(manual) ? 'needs_human' : 'submitted',
+      stopped: dataSafetyUnfinished(manual) ? 'needs_human' : 'submitted',
       manual,
       book,
       raw: 'committed',
@@ -79,7 +81,7 @@ async function runPlay(input: PlaySubmitInput): Promise<PlaySubmitResult> {
   await commitEdit(input, book, packageName, editId);
   await fileDataSafety(input, book, packageName, manual);
   return {
-    stopped: dataSafetyFailed(manual) ? 'needs_human' : 'submitted',
+    stopped: dataSafetyUnfinished(manual) ? 'needs_human' : 'submitted',
     manual,
     book,
     raw: 'committed',
@@ -429,12 +431,15 @@ async function fileDataSafety(
   }
   const csvPath = path.join(packetDir(input.manifest.id), 'play-data-safety.csv');
   const csv = input.manifest.privacy.playCsv;
+  if (input.playDataSafetyFiled) {
+    remember(book, 'google.data_safety', packageName, { filed: 'human' });
+    return;
+  }
   const rows = csv
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0 && !line.startsWith('#'));
-  const importable = csv.includes('# importable: yes') && rows.length > 1;
-  if (!input.manifest.privacy.confirmed || !importable) {
+  if (!input.manifest.privacy.confirmed || !playCsvIsImportable(csv)) {
     manual.push({
       title: 'privacy.data_safety',
       detail: [
@@ -505,8 +510,10 @@ async function deleteEdit(
   );
 }
 
-function dataSafetyFailed(manual: ManualStep[]): boolean {
-  return manual.some((step) => step.title === 'privacy.data_safety.failed');
+function dataSafetyUnfinished(manual: ManualStep[]): boolean {
+  return manual.some(
+    (step) => step.title === 'privacy.data_safety' || step.title === 'privacy.data_safety.failed',
+  );
 }
 
 function imageTypeFor(slot: Asset['slot']): string | undefined {

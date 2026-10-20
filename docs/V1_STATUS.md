@@ -77,7 +77,7 @@ Google Play, Android Publisher v3, also resumed from `submit_steps`:
 3. Images: `phoneScreenshots`, `featureGraphic`, `icon`. A group is recorded only after every image of that type uploads. Resume deletes that type and uploads it again.
 4. Optional bundle upload when `playBundlePath` is set, then an optional track update when a version code is present. `release: manual` writes `draft`. `release: automatic` writes `completed`. Existing releases on the track are kept.
 5. `edits.validate`, then `edits.commit` with `changesInReviewBehavior=ERROR_IF_IN_REVIEW`. An in-review edit is not cancelled.
-6. Data safety, only after a successful commit, and only when privacy is confirmed and `play-data-safety.csv` is marked `# importable: yes` with data rows. Otherwise the step is `privacy.data_safety`. A failed POST is `privacy.data_safety.failed`, status `needs_human`, and the commit is kept.
+6. Data safety, only after a successful commit, and only when privacy is confirmed and `play-data-safety.csv` is marked `# importable: yes` with data rows. The body is `{ safetyLabels }`. Otherwise the step is `privacy.data_safety` and the Play result stays `needs_human` even though the listing commit is kept. A later submit with `playDataSafetyFiled: true` records that a person filed the form and does not POST. A failed POST is `privacy.data_safety.failed`, status `needs_human`, and the commit is kept. The review page names the unfinished step before approval.
 
 `executed` entries are `{ store, operation, resourceId, at }`.
 

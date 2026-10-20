@@ -12,6 +12,7 @@ import {
   type Store,
 } from '../domain.js';
 import { packetDir } from '../home.js';
+import { playCsvIsImportable } from '../privacy/project.js';
 import { loadSnapshot } from '../snapshot.js';
 import { packetContentHash } from './decision.js';
 
@@ -521,6 +522,13 @@ function renderHumanSteps(manifest: PacketManifest): string {
 
 function humanSteps(manifest: PacketManifest): Array<{ title: string; detail: string }> {
   const steps: Array<{ title: string; detail: string }> = [];
+  if (manifest.stores.includes('google') && !playCsvIsImportable(manifest.privacy.playCsv)) {
+    steps.push({
+      title: 'privacy.data_safety',
+      detail:
+        'Play Data safety is unfinished. The listing can still be committed. Submit stays unfinished until you file the form in Play Console and pass playDataSafetyFiled, or until the packet CSV is marked importable and posted.',
+    });
+  }
   for (const item of manifest.preflight.filter(
     (entry) => entry.id === 'locale.draft_translation',
   )) {

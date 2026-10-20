@@ -252,6 +252,7 @@ export async function runSubmit(input: {
   playVersionCode?: number;
   playTrack?: string;
   playBundlePath?: string;
+  playDataSafetyFiled?: boolean;
   http?: HttpClient;
   now?: () => Date;
 }): Promise<{
@@ -325,6 +326,7 @@ export async function runSubmit(input: {
         playVersionCode: input.playVersionCode,
         playTrack: input.playTrack,
         playBundlePath: input.playBundlePath,
+        playDataSafetyFiled: input.playDataSafetyFiled,
       });
       status = result.status;
       executed = result.executed;

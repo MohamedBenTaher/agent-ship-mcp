@@ -11,6 +11,7 @@ import { packetDir } from '../src/home.js';
 import {
   detectProject,
   runBuildMetadata,
+  runMapDifferences,
   runMonitor,
   runOpenReview,
   runRenderFeature,
@@ -339,7 +340,7 @@ describe('live store submit', () => {
       playVersionCode: 12,
       http: play.http,
     });
-    assert.equal(resumed.results[0]?.status, 'submitted');
+    assert.equal(resumed.results[0]?.status, 'needs_human');
     assert.equal(play.editInserts, 1);
     assert.equal(play.commits, 1);
     assert.equal(play.images.get('en-US:phoneScreenshots')?.length, 2);
@@ -363,6 +364,22 @@ describe('live store submit', () => {
     assert.equal(monitored.states.find((state) => state.store === 'google')?.raw, 'draft');
     assert.equal(play.editInserts, 2);
     assert.ok(play.deletes >= 1);
+
+    const filed = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      playVersionCode: 12,
+      playDataSafetyFiled: true,
+      http: play.http,
+    });
+    assert.equal(filed.results[0]?.status, 'submitted');
+    assert.equal(
+      play.calls.some((call) => call.includes('/dataSafety')),
+      false,
+    );
   });
 
   it('posts Apple review contact and username and does not transmit the demo password', async () => {
@@ -525,6 +542,87 @@ describe('live store submit', () => {
     assert.ok(play.deletes >= 1);
     assert.equal(play.commits, 0);
   });
+
+  it('posts an importable Play Data safety CSV once and does not invent question ids', async () => {
+    const id = await sealHarbor(dirs, {
+      practices: [
+        {
+          dataTypeId: 'name',
+          collected: true,
+          shared: false,
+          linkedToUser: true,
+          usedForTracking: false,
+          optional: false,
+          ephemeral: false,
+          purposes: ['app_functionality'],
+        },
+      ],
+    });
+    const manifest = (await import('../src/db.js')).loadPacket(id)?.manifest;
+    assert.ok(manifest);
+    assert.match(manifest.privacy.playCsv, /# importable: yes/);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installPlayKey(home);
+    const play = playMock();
+    const posted = await runSubmit({
+      packetId: id,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: play.http,
+    });
+    assert.equal(posted.results[0]?.status, 'submitted');
+    assert.equal(play.dataSafetyPosts, 1);
+    const call = play.calls.find((entry) => entry.includes('/dataSafety'));
+    assert.ok(call);
+    const bodyStart = call.indexOf('{');
+    const parsed = JSON.parse(call.slice(bodyStart)) as { safetyLabels?: string };
+    assert.deepEqual(Object.keys(parsed), ['safetyLabels']);
+    const labels = parsed.safetyLabels ?? '';
+    assert.match(labels, /PSL_NAME/);
+    const map = (await import('../src/snapshot.js')).loadSnapshot().data_type_map;
+    assert.ok(map);
+    const allowed = new Set<string>();
+    const visit = (value: unknown): void => {
+      if (typeof value === 'string') {
+        for (const token of value.match(/[A-Z][A-Z0-9_]+/g) ?? []) {
+          allowed.add(token);
+        }
+        return;
+      }
+      if (value && typeof value === 'object') {
+        for (const item of Object.values(value)) {
+          visit(item);
+        }
+      }
+    };
+    visit(map.play_sample);
+    for (const row of map.rows) {
+      if (row.google?.question_id) {
+        allowed.add(row.google.question_id);
+      }
+      if (row.google?.category_question_id) {
+        allowed.add(row.google.category_question_id);
+      }
+    }
+    for (const token of labels.match(/PSL_[A-Z0-9_]+/g) ?? []) {
+      assert.equal(allowed.has(token), true, token);
+    }
+    const again = await runSubmit({
+      packetId: id,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: play.http,
+    });
+    assert.equal(again.results[0]?.status, 'submitted');
+    assert.equal(play.dataSafetyPosts, 1);
+  });
 });
 
 describe('Play release status', () => {
@@ -627,6 +725,16 @@ async function sealHarbor(
     requiresLogin?: boolean;
     reviewContact?: { name: string; email: string; phone: string; notes?: string };
     demoAccount?: { username: string; password: string };
+    practices?: Array<{
+      dataTypeId: string;
+      collected: boolean;
+      shared: boolean;
+      linkedToUser: boolean;
+      usedForTracking: boolean;
+      optional: boolean;
+      ephemeral: boolean;
+      purposes: Array<'app_functionality'>;
+    }>;
   },
 ): Promise<string> {
   const root = await stageFixture('react-native-basic');
@@ -665,6 +773,9 @@ async function sealHarbor(
     subhead: 'A shared shopping list',
   });
   await runBuildMetadata({ projectRoot: root, locales: ['en-US'], stores: ['apple', 'google'] });
+  if (extra?.practices) {
+    runMapDifferences({ projectRoot: root, practices: extra.practices });
+  }
   const sealed = await runSeal({
     projectRoot: root,
     stores: ['apple', 'google'],
@@ -974,6 +1085,7 @@ function playMock(): {
   trackUpdates: number;
   deletes: number;
   editMissing: boolean;
+  dataSafetyPosts: number;
 } {
   const images = new Map<string, string[]>();
   const calls: string[] = [];
@@ -985,6 +1097,7 @@ function playMock(): {
     trackUpdates: 0,
     deletes: 0,
     imagePosts: 0,
+    dataSafetyPosts: 0,
     editMissing: false,
     listings: [] as unknown[],
   };
@@ -1054,6 +1167,10 @@ function playMock(): {
       state.commits += 1;
       return json(200, { id: 'edit-1' });
     }
+    if (request.method === 'POST' && pathname.endsWith('/dataSafety')) {
+      state.dataSafetyPosts += 1;
+      return json(200, {});
+    }
     return json(404, { missing: `${request.method} ${pathname}` });
   };
   return {
@@ -1089,6 +1206,9 @@ function playMock(): {
     },
     set listings(value: unknown[]) {
       state.listings = value;
+    },
+    get dataSafetyPosts() {
+      return state.dataSafetyPosts;
     },
   };
 }

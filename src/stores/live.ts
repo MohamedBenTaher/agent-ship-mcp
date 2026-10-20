@@ -30,6 +30,7 @@ export type LiveSubmitRequest = {
   playVersionCode?: number;
   playTrack?: string;
   playBundlePath?: string;
+  playDataSafetyFiled?: boolean;
 };
 
 export type LiveSubmitResult = {
@@ -73,6 +74,7 @@ export async function runLiveStore(input: LiveSubmitRequest): Promise<LiveSubmit
         playVersionCode: input.playVersionCode,
         playTrack: input.playTrack,
         playBundlePath: input.playBundlePath,
+        playDataSafetyFiled: input.playDataSafetyFiled,
       });
       return {
         status: result.stopped,

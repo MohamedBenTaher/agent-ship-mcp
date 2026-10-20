@@ -278,6 +278,7 @@ export function createServer(): McpServer {
         playVersionCode: z.number().int().positive().optional(),
         playTrack: z.string().optional(),
         playBundlePath: z.string().optional(),
+        playDataSafetyFiled: z.boolean().optional(),
         release: z.enum(['manual', 'automatic']).default('manual'),
       }),
     },
@@ -293,6 +294,7 @@ export function createServer(): McpServer {
           playVersionCode: input.playVersionCode,
           playTrack: input.playTrack,
           playBundlePath: input.playBundlePath,
+          playDataSafetyFiled: input.playDataSafetyFiled,
         }),
       ),
   );
