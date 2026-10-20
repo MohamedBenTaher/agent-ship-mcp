@@ -250,6 +250,153 @@ google_play:
     scope: https://www.googleapis.com/auth/androidpublisher
     note: Invite the service-account email in Play Console Users and permissions.
 
+# Locale tags the stores accept. Handlers load this list. They do not keep a copy.
+# status=verified — a tag absent from `tags` is metadata.locale.unsupported for that store.
+# A tag that appears only on an unverified_rows entry warns and does not block.
+store_locales:
+  apple:
+    status: verified
+    source: apple_version_info
+    note: >
+      App Store Connect version-localization locale tags. Google Play uses
+      a different set, including ja-JP where Apple uses ja.
+    tags:
+      - ar-SA
+      - ca
+      - cs
+      - da
+      - de-DE
+      - el
+      - en-AU
+      - en-CA
+      - en-GB
+      - en-US
+      - es-ES
+      - es-MX
+      - fi
+      - fr-CA
+      - fr-FR
+      - he
+      - hi
+      - hr
+      - hu
+      - id
+      - it
+      - ja
+      - ko
+      - ms
+      - nl-NL
+      - no
+      - pl
+      - pt-BR
+      - pt-PT
+      - ro
+      - ru
+      - sk
+      - sv
+      - th
+      - tr
+      - uk
+      - vi
+      - zh-Hans
+      - zh-Hant
+  google:
+    status: verified
+    source: play_edits
+    note: >
+      Play Console listing language codes for edits.listings. Not the Apple set.
+    tags:
+      - af
+      - am
+      - ar
+      - hy-AM
+      - az-AZ
+      - eu-ES
+      - be
+      - bn-BD
+      - bg
+      - my-MM
+      - ca
+      - zh-HK
+      - zh-CN
+      - zh-TW
+      - hr
+      - cs-CZ
+      - da-DK
+      - nl-NL
+      - en-AU
+      - en-CA
+      - en-IN
+      - en-SG
+      - en-ZA
+      - en-GB
+      - en-US
+      - et
+      - fil
+      - fi-FI
+      - fr-CA
+      - fr-FR
+      - gl-ES
+      - ka-GE
+      - de-DE
+      - el-GR
+      - gu
+      - iw-IL
+      - hi-IN
+      - hu-HU
+      - is-IS
+      - id
+      - it-IT
+      - ja-JP
+      - kn-IN
+      - km-KH
+      - ko-KR
+      - ky-KG
+      - lo-LA
+      - lv
+      - lt
+      - mk-MK
+      - ms
+      - ms-MY
+      - ml-IN
+      - mr-IN
+      - mn-MN
+      - ne-NP
+      - no-NO
+      - fa
+      - pl-PL
+      - pt-BR
+      - pt-PT
+      - pa
+      - ro
+      - rm
+      - ru-RU
+      - sr
+      - si-LK
+      - sk
+      - sl
+      - es-419
+      - es-ES
+      - es-US
+      - sw
+      - sv-SE
+      - ta-IN
+      - te-IN
+      - th
+      - tr-TR
+      - uk
+      - ur
+      - vi
+      - zu
+  unverified_rows:
+    - id: apple_locale_additions
+      store: apple
+      status: unverified
+      note: >
+        Indian and neighboring tags seen in later Connect catalogs and not
+        re-read against the version-localization page for this snapshot.
+      tags: [en-IN, bn-BD, gu-IN, kn-IN, ml-IN, mr-IN, or-IN, pa-IN, sl-SI, ta-IN, te-IN, ur-PK]
+
 implementation_choices:
   apple_iphone_screenshot_px: [1206, 2622]
   apple_ipad_screenshot_px: [2064, 2752]

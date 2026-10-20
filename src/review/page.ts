@@ -12,6 +12,8 @@ import {
   type Store,
 } from '../domain.js';
 import { packetDir } from '../home.js';
+import { checklistStepsFor } from '../policy/checklist.js';
+import { playCsvIsImportable } from '../privacy/project.js';
 import { loadSnapshot } from '../snapshot.js';
 import { packetContentHash } from './decision.js';
 
@@ -96,6 +98,7 @@ export function renderReviewPage(manifest: PacketManifest, packetDirectory: stri
     renderIdentity(manifest, identity, hash),
     renderListing(manifest, packetDirectory),
     renderPrivacy(manifest),
+    renderHumanSteps(manifest),
     renderApproval(manifest, hash),
     '</main>',
     '<script>',
@@ -133,6 +136,7 @@ function renderHeader(
     '<a href="#packet">Packet</a>',
     '<a href="#listing">Listing</a>',
     '<a href="#privacy">Privacy</a>',
+    '<a href="#human-steps">Human steps</a>',
     '<a href="#approval">Approval</a>',
     '</nav>',
     '</div>',
@@ -298,6 +302,7 @@ function renderListing(manifest: PacketManifest, packetDirectory: string): strin
     '<section id="listing">',
     '<h2>Listing</h2>',
     '<p>Fields are the sealed packet values. A row that says “Not in this packet” will not be sent. Images are the files beside this page, grouped by store, device, and locale. Dimensions are the stored pixel size.</p>',
+    whatsNewNote(manifest),
     '<div class="switch" role="tablist">',
     '<button type="button" data-store-tab="apple" aria-selected="false">App Store</button>',
     '<button type="button" data-store-tab="google" aria-selected="false">Google Play</button>',
@@ -309,6 +314,18 @@ function renderListing(manifest: PacketManifest, packetDirectory: string): strin
     '</div>',
     '</section>',
   ].join('\n');
+}
+
+function whatsNewNote(manifest: PacketManifest): string {
+  if (!manifest.stores.includes('apple')) {
+    return '';
+  }
+  const locales = manifest.metadata.apple ?? {};
+  const included = Object.values(locales).some((fields) => Boolean(fields.whatsNew?.trim()));
+  if (included) {
+    return '<p class="meta">What\'s new is included because a changelog was supplied.</p>';
+  }
+  return '<p class="meta">What\'s new is omitted on the first Apple version. Pass a changelog to build_metadata to include it on an update.</p>';
 }
 
 function renderStore(manifest: PacketManifest, store: Store, packetDirectory: string): string {
@@ -408,6 +425,9 @@ function assetFigure(asset: Asset, packetDirectory: string): string {
     `<figcaption>`,
     `<div>${escapeHtml(slotLabel(asset.slot))} · ${escapeHtml(asset.locale)}</div>`,
     `<div class="meta">${asset.width}×${asset.height} · ${escapeHtml(asset.format)} · ${alpha}</div>`,
+    asset.captionSharedFrom
+      ? `<div class="meta">Caption shared from ${escapeHtml(asset.captionSharedFrom)}</div>`
+      : '',
     `<div class="meta">sha256 ${escapeHtml(asset.sha256)}</div>`,
     relative ? `<div class="meta">${escapeHtml(relative)}</div>` : '',
     `</figcaption>`,
@@ -431,7 +451,7 @@ function renderPrivacy(manifest: PacketManifest): string {
     '<div class="split">',
     '<div>',
     '<h3>Apple Privacy Labels</h3>',
-    '<p class="meta">Apple answers stay a checklist until a write endpoint is verified. The labels below are the mapped sheet, not an API confirmation.</p>',
+    `<p class="meta">${escapeHtml(applePrivacyNote(manifest))}</p>`,
     privacyTable(views, 'apple'),
     '</div>',
     '<div>',
@@ -469,6 +489,99 @@ function applePrivacyRow(view: PracticeView): string {
 
 function googlePrivacyRow(view: PracticeView): string {
   return `<tr><td><code>${escapeHtml(view.dataTypeId)}</code></td><td>${statusBadge(view.status)}</td><td>${escapeHtml(view.google)}</td><td>${yesNo(view.collected)}</td><td>${yesNo(view.shared)}</td><td>${yesNo(view.optional)}</td><td>${yesNo(view.ephemeral)}</td><td>${escapeHtml(view.purposes.join(', ') || 'none')}</td></tr>`;
+}
+
+function renderHumanSteps(manifest: PacketManifest): string {
+  const steps = humanSteps(manifest);
+  const parts = [
+    '<section id="human-steps">',
+    '<h2>Human steps</h2>',
+    '<p>These are console actions this tool will not perform. Finish them before approving the packet.</p>',
+  ];
+  if (steps.length === 0) {
+    parts.push('<p>No extra console steps are on this packet.</p>');
+  } else {
+    for (const step of steps) {
+      parts.push(
+        [
+          '<article class="card confirm">',
+          `<p class="card-title"><code>${escapeHtml(step.title)}</code></p>`,
+          `<p>${escapeHtml(step.detail)}</p>`,
+          '</article>',
+        ].join('\n'),
+      );
+    }
+  }
+  if (manifest.review?.name) {
+    parts.push(
+      `<p class="meta">Review contact sent to App Store Connect: ${escapeHtml(manifest.review.name)}, ${escapeHtml(manifest.review.email)}, ${escapeHtml(manifest.review.phone)}. The demo password is not in this list.</p>`,
+    );
+  }
+  parts.push('</section>');
+  return parts.join('\n');
+}
+
+function applePrivacyNote(manifest: PacketManifest): string {
+  const attestation = manifest.privacy.appleAttestation;
+  if (attestation?.entered) {
+    return `The Apple privacy nutrition label is an attestation recorded at ${attestation.at}. The tool did not read the label back and did not write the label.`;
+  }
+  return 'Apple answers stay a checklist until a write endpoint is verified. The labels below are the mapped sheet, not an API confirmation.';
+}
+
+function humanSteps(manifest: PacketManifest): Array<{ title: string; detail: string }> {
+  const steps: Array<{ title: string; detail: string }> = [];
+  if (manifest.stores.includes('apple')) {
+    const attestation = manifest.privacy.appleAttestation;
+    steps.push(
+      attestation?.entered
+        ? {
+            title: 'privacy.answers.checklist',
+            detail: `The Apple privacy nutrition label is an attestation recorded at ${attestation.at}. The tool did not read the label back and did not write the label. Seal this packet only after you have checked that wording.`,
+          }
+        : {
+            title: 'privacy.answers.checklist',
+            detail:
+              'Enter the Apple privacy nutrition label in App Store Connect, then seal again with privacyAnswersEntered. This tool does not write the label.',
+          },
+    );
+  }
+  if (manifest.stores.includes('google') && !playCsvIsImportable(manifest.privacy.playCsv)) {
+    steps.push({
+      title: 'privacy.data_safety',
+      detail:
+        'Play Data safety is unfinished. The listing can still be committed. Submit stays unfinished until you file the form in Play Console and pass playDataSafetyFiled, or until the packet CSV is marked importable and posted.',
+    });
+  }
+  for (const item of manifest.preflight.filter(
+    (entry) => entry.id === 'locale.draft_translation',
+  )) {
+    steps.push({
+      title: item.id,
+      detail: `${item.message} ${item.fix}`,
+    });
+  }
+  for (const item of checklistStepsFor(manifest.consoleChecklist, 'apple')) {
+    steps.push(item);
+  }
+  for (const item of checklistStepsFor(manifest.consoleChecklist, 'google')) {
+    if (!steps.some((step) => step.title === item.title)) {
+      steps.push(item);
+    }
+  }
+  if (
+    manifest.stores.includes('apple') &&
+    (manifest.requiresLogin || manifest.review?.demoUsername)
+  ) {
+    const username = manifest.review?.demoUsername;
+    steps.push({
+      title: 'review.demo_password.paste',
+      detail: username
+        ? `Paste the demo password for ${username} in App Store Connect. The packet stores it as [redacted] and does not send it.`
+        : 'Paste the demo password in App Store Connect. The packet stores it as [redacted] and does not send it.',
+    });
+  }
+  return steps;
 }
 
 function renderApproval(manifest: PacketManifest, hash: string): string {

@@ -19,6 +19,7 @@ import {
   type InternalStatus,
   type MetadataDraft,
   type PacketManifest,
+  type PolicyAnswers,
   type Project,
   type Store,
   sha256,
@@ -28,6 +29,7 @@ import { LaunchKitRefusal, type LaunchKitResult, writeLaunchKit } from './launch
 import { buildMetadata } from './metadata/build.js';
 import { launchKitAllowed, mapStoreState } from './monitor/machine.js';
 import { sealPacket } from './packet/seal.js';
+import { checklistStepsFor } from './policy/checklist.js';
 import { preflight } from './preflight/run.js';
 import { projectPrivacy } from './privacy/project.js';
 import { discover, missingIdentity, projectKey, readProject } from './project/read.js';
@@ -121,6 +123,7 @@ export async function runPreflight(input: {
   return preflight({
     project,
     stores: input.stores,
+    locales: input.locales,
     drafts,
     assets,
   });
@@ -169,6 +172,7 @@ export async function runBuildMetadata(input: {
   locales: string[];
   stores: Store[];
   sourceText?: string;
+  changelog?: string;
 }): Promise<{ drafts: MetadataDraft[]; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
   const built = buildMetadata({ project, ...input });
@@ -205,6 +209,9 @@ export async function runSeal(input: {
   reviewContact?: { name: string; email: string; phone: string; notes?: string };
   demoAccount?: { username: string; password: string };
   acknowledgeWarningIds?: string[];
+  confirmedLocales?: string[];
+  privacyAnswersEntered?: boolean;
+  policyAnswers?: PolicyAnswers;
   parentPacketId?: string;
 }): Promise<{ packetId?: string; dir?: string; manifest?: PacketManifest; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
@@ -227,6 +234,9 @@ export async function runSeal(input: {
     reviewContact: input.reviewContact,
     demoAccount: input.demoAccount,
     acknowledgeWarningIds: input.acknowledgeWarningIds,
+    confirmedLocales: input.confirmedLocales,
+    privacyAnswersEntered: input.privacyAnswersEntered,
+    policyAnswers: input.policyAnswers,
     parent,
   });
   savePacket(key, sealed.manifest);
@@ -248,6 +258,7 @@ export async function runSubmit(input: {
   playVersionCode?: number;
   playTrack?: string;
   playBundlePath?: string;
+  playDataSafetyFiled?: boolean;
   http?: HttpClient;
   now?: () => Date;
 }): Promise<{
@@ -321,6 +332,7 @@ export async function runSubmit(input: {
         playVersionCode: input.playVersionCode,
         playTrack: input.playTrack,
         playBundlePath: input.playBundlePath,
+        playDataSafetyFiled: input.playDataSafetyFiled,
       });
       status = result.status;
       executed = result.executed;
@@ -485,6 +497,11 @@ export async function runRescue(input: {
     confirmCopy: true,
     confirmPrivacy: true,
     requiresLogin: loaded.manifest.requiresLogin,
+    confirmedLocales: loaded.manifest.locales.filter((locale) => !project.locales.includes(locale)),
+    reviewContact: loaded.manifest.review,
+    demoAccount: loaded.manifest.review?.demoUsername
+      ? { username: loaded.manifest.review.demoUsername, password: '[redacted]' }
+      : undefined,
     parent: loaded.manifest,
   });
   savePacket(key, sealed.manifest);
@@ -546,6 +563,7 @@ function manualStepsFor(
         'Upload at least one app bundle in Play Console before the edits API will accept changes.',
     });
   }
+  steps.push(...checklistStepsFor(manifest.consoleChecklist, store));
   return steps;
 }
 

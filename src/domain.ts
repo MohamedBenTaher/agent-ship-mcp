@@ -119,6 +119,8 @@ export type Asset = {
   format: 'png' | 'jpeg';
   hasAlpha: boolean;
   captureIds: string[];
+  /** Set when the user confirmed this asset reuses another locale's caption. */
+  captionSharedFrom?: string;
 };
 
 export type MetadataDraft = {
@@ -150,6 +152,44 @@ export type DataPractice = {
   purposes: InternalPurpose[];
 };
 
+export type ReviewContact = {
+  name: string;
+  email: string;
+  phone: string;
+  notes?: string;
+};
+
+/** Contact and demo username only. The demo password is never stored here. */
+export type PacketReview = ReviewContact & {
+  demoUsername?: string;
+};
+
+/** Questionnaire answers the consoles still own. Stored on the packet and not posted. */
+export type PolicyAnswers = {
+  ageRating?: Record<string, string>;
+  contentRating?: Record<string, string>;
+  agreements?: Record<string, string>;
+  exportCompliance?: Record<string, string>;
+  category?: {
+    apple?: string;
+    google?: string;
+    confirmed?: boolean;
+  };
+};
+
+export type ConsoleChecklistId =
+  | 'policy.age_rating'
+  | 'policy.content_rating'
+  | 'policy.agreements'
+  | 'policy.export_compliance'
+  | 'policy.category';
+
+export type ConsoleChecklistItem = {
+  id: ConsoleChecklistId;
+  store: 'apple' | 'google' | 'both';
+  detail: string;
+};
+
 export type PacketManifest = {
   id: string;
   schemaVersion: 'agentship.packet.v1';
@@ -165,12 +205,17 @@ export type PacketManifest = {
   tokensHash: string;
   metadata: Record<string, Record<string, Record<string, string>>>;
   assets: Asset[];
+  review?: PacketReview;
+  policyAnswers?: PolicyAnswers;
+  consoleChecklist: ConsoleChecklistItem[];
   privacy: {
     practices: DataPractice[];
     appleSheet: Record<string, unknown>;
     playCsv: string;
     confirmed: boolean;
     filing: 'checklist';
+    /** Set only after the human says the nutrition label was entered. Not an API read. */
+    appleAttestation?: { entered: true; at: string; statement: string };
   };
   preflight: Finding[];
   acknowledgedWarningIds: string[];

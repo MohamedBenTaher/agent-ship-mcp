@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Asset, PacketManifest } from '../domain.js';
+import type { Asset, PacketManifest, PacketReview } from '../domain.js';
 import { packetDir } from '../home.js';
 import {
   attributesOf,
@@ -10,6 +10,7 @@ import {
   type HttpClient,
   includedResource,
   relationshipId,
+  StoreCallError,
   sendJson,
   stringField,
 } from './http.js';
@@ -79,13 +80,14 @@ export async function submitApple(input: AppleSubmitInput): Promise<AppleSubmitR
       title: 'submit.version.existing',
       detail: `App Store version ${version} is already ${state}. No second version was created.`,
     });
-    manual.push(privacyChecklist());
+    manual.push(privacyChecklist(input.manifest));
     rememberReviewIfPresent(book, versionResource);
     return { stopped: 'adopted', state, manual, book };
   }
   await patchVersionMeta(input, book, versionResource);
   await writeVersionLocalizations(input, book, resourceId(versionResource));
   await writeAppInfo(input, book, appId, manual);
+  await writeReviewDetail(input, book, resourceId(versionResource), manual);
   await uploadScreenshots(input, book);
   const build = await attachBuild(input, book, appId, version, resourceId(versionResource), manual);
   if (!build) {
@@ -93,11 +95,11 @@ export async function submitApple(input: AppleSubmitInput): Promise<AppleSubmitR
       title: 'submit.build_missing',
       detail: `No processed build is attached for marketing version ${version}. Upload a build, then submit this packet again. The version and screenshots already recorded will be reused.`,
     });
-    manual.push(privacyChecklist());
+    manual.push(privacyChecklist(input.manifest));
     return { stopped: 'needs_human', manual, book };
   }
   await submitReview(input, book, appId, resourceId(versionResource));
-  manual.push(privacyChecklist());
+  manual.push(privacyChecklist(input.manifest));
   return { stopped: 'submitted', state: 'WAITING_FOR_REVIEW', manual, book };
 }
 
@@ -933,7 +935,185 @@ function rememberReviewIfPresent(book: StepBook, version: Record<string, unknown
   }
 }
 
-function privacyChecklist(): ManualStep {
+async function writeReviewDetail(
+  input: AppleSubmitInput,
+  book: StepBook,
+  versionId: string,
+  manual: ManualStep[],
+): Promise<void> {
+  if (recall(book, 'apple.review_detail')) {
+    pushDemoPasswordStep(input.manifest, manual);
+    return;
+  }
+  const contact = readReviewContact(input.manifest);
+  if (!contact?.name?.trim() || !contact.email?.trim() || !contact.phone?.trim()) {
+    manual.push({
+      title: 'metadata.required.missing',
+      detail:
+        'Apple review contact name, email, and phone were not on the packet. Nothing was posted to appStoreReviewDetails.',
+    });
+    return;
+  }
+  const attributes = reviewDetailAttributes(contact);
+  const existingId = await readReviewDetailId(input, versionId);
+  if (existingId) {
+    await sendJson(
+      input.http,
+      {
+        method: 'PATCH',
+        url: `${API}/v1/appStoreReviewDetails/${existingId}`,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          data: { type: 'appStoreReviewDetails', id: existingId, attributes },
+        }),
+      },
+      input.secrets,
+      'apple',
+      'apple.review_detail',
+    );
+    remember(book, 'apple.review_detail', existingId, { versionId });
+  } else {
+    const created = await sendJson(
+      input.http,
+      {
+        method: 'POST',
+        url: `${API}/v1/appStoreReviewDetails`,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          data: {
+            type: 'appStoreReviewDetails',
+            attributes,
+            relationships: {
+              appStoreVersion: { data: { type: 'appStoreVersions', id: versionId } },
+            },
+          },
+        }),
+      },
+      input.secrets,
+      'apple',
+      'apple.review_detail',
+    );
+    const resource = dataObject(created.body);
+    remember(book, 'apple.review_detail', resource ? resourceId(resource) : versionId, {
+      versionId,
+    });
+  }
+  pushDemoPasswordStep(input.manifest, manual);
+}
+
+async function readReviewDetailId(
+  input: AppleSubmitInput,
+  versionId: string,
+): Promise<string | undefined> {
+  try {
+    const current = await sendJson(
+      input.http,
+      {
+        method: 'GET',
+        url: `${API}/v1/appStoreVersions/${versionId}/appStoreReviewDetail`,
+      },
+      input.secrets,
+      'apple',
+      'apple.review_detail_read',
+    );
+    const resource = dataObject(current.body);
+    return resource ? resourceId(resource) : undefined;
+  } catch (error) {
+    if (error instanceof StoreCallError && error.status === 404) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+function reviewDetailAttributes(contact: StoredReviewContact): Record<string, unknown> {
+  const { contactFirstName, contactLastName } = splitContactName(contact.name);
+  const attributes: Record<string, unknown> = {
+    contactFirstName,
+    contactLastName,
+    contactEmail: contact.email.trim(),
+    contactPhone: contact.phone.trim(),
+  };
+  if (contact.notes?.trim()) {
+    attributes.notes = contact.notes.trim();
+  }
+  if (contact.username?.trim()) {
+    attributes.demoAccountRequired = true;
+    attributes.demoAccountName = contact.username.trim();
+  }
+  return attributes;
+}
+
+function splitContactName(name: string): { contactFirstName: string; contactLastName: string } {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter((part) => part.length > 0);
+  const contactFirstName = parts[0] ?? name.trim();
+  const contactLastName = parts.length > 1 ? parts.slice(1).join(' ') : contactFirstName;
+  return { contactFirstName, contactLastName };
+}
+
+type StoredReviewContact = {
+  name: string;
+  email: string;
+  phone: string;
+  notes?: string;
+  username?: string;
+};
+
+function readReviewContact(manifest: PacketManifest): StoredReviewContact | undefined {
+  const file = path.join(packetDir(manifest.id), 'review-contact.json');
+  if (existsSync(file)) {
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<StoredReviewContact>;
+    return {
+      name: parsed.name ?? '',
+      email: parsed.email ?? '',
+      phone: parsed.phone ?? '',
+      ...(parsed.notes ? { notes: parsed.notes } : {}),
+      ...(parsed.username ? { username: parsed.username } : {}),
+    };
+  }
+  return fromManifestReview(manifest.review);
+}
+
+function fromManifestReview(review: PacketReview | undefined): StoredReviewContact | undefined {
+  if (!review) {
+    return undefined;
+  }
+  return {
+    name: review.name,
+    email: review.email,
+    phone: review.phone,
+    ...(review.notes ? { notes: review.notes } : {}),
+    ...(review.demoUsername ? { username: review.demoUsername } : {}),
+  };
+}
+
+function pushDemoPasswordStep(manifest: PacketManifest, manual: ManualStep[]): void {
+  if (!manifest.requiresLogin && !manifest.review?.demoUsername) {
+    return;
+  }
+  if (manual.some((step) => step.title === 'review.demo_password.paste')) {
+    return;
+  }
+  const username = manifest.review?.demoUsername;
+  manual.push({
+    title: 'review.demo_password.paste',
+    detail: username
+      ? `Paste the demo password for ${username} in App Store Connect. The packet stores it as [redacted] and the review-detail request does not include it.`
+      : 'Paste the demo password in App Store Connect. The packet stores it as [redacted] and the review-detail request does not include it.',
+  });
+}
+
+function privacyChecklist(manifest: PacketManifest): ManualStep {
+  if (manifest.privacy.appleAttestation?.entered) {
+    return {
+      title: 'privacy.answers.checklist',
+      detail:
+        'The Apple privacy nutrition label is an attestation. The tool did not read the label back and did not write the label.',
+    };
+  }
   return {
     title: 'privacy.answers.checklist',
     detail:

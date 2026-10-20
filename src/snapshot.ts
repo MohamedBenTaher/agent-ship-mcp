@@ -53,6 +53,21 @@ export type DataTypeMap = {
   play_sample: PlayCsvSample;
 };
 
+export type StoreLocaleList = {
+  status: SnapshotStatus;
+  source?: string;
+  note?: string;
+  tags: string[];
+};
+
+export type UnverifiedLocaleRow = {
+  id: string;
+  store: 'apple' | 'google';
+  status: 'unverified';
+  note?: string;
+  tags: string[];
+};
+
 export type Snapshot = {
   snapshot_version: string;
   fetched_on: string;
@@ -102,6 +117,11 @@ export type Snapshot = {
     data_safety: {
       write_api: { method: string; path: string };
     };
+  };
+  store_locales?: {
+    apple: StoreLocaleList;
+    google: StoreLocaleList;
+    unverified_rows?: UnverifiedLocaleRow[];
   };
   implementation_choices: {
     apple_iphone_screenshot_px: [number, number];

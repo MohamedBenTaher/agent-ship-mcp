@@ -86,6 +86,14 @@ export function projectPrivacy(input: {
 
 export { dataTypeMapIsComplete };
 
+export function playCsvIsImportable(csv: string): boolean {
+  const rows = csv
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith('#'));
+  return csv.includes('# importable: yes') && rows.length > 1;
+}
+
 function endpoint(value: PrivacyMapRow['apple']): { category: string; label: string } | undefined {
   if (!value?.label) {
     return undefined;

@@ -106,7 +106,14 @@ export function createServer(): McpServer {
       inputSchema: z.object({
         projectRoot: z.string(),
         stores: z.array(store),
-        captures: z.array(z.object({ id: z.string(), path: z.string(), locale: z.string() })),
+        captures: z.array(
+          z.object({
+            id: z.string(),
+            path: z.string(),
+            locale: z.string(),
+            captionSharedFrom: z.string().optional(),
+          }),
+        ),
         captions: z.array(
           z.object({
             locale: z.string(),
@@ -147,12 +154,13 @@ export function createServer(): McpServer {
     'build_metadata',
     {
       description:
-        'Draft listing copy from the project description or sourceText. Empty grounding is a blocker.',
+        "Draft listing copy from the project description or sourceText. Empty grounding is a blocker. Apple what's new is omitted unless changelog is set.",
       inputSchema: z.object({
         projectRoot: z.string(),
         locales: z.array(z.string()),
         stores: z.array(store),
         sourceText: z.string().optional(),
+        changelog: z.string().optional(),
       }),
     },
     async (input) =>
@@ -162,6 +170,7 @@ export function createServer(): McpServer {
           locales: input.locales,
           stores: input.stores as Store[],
           sourceText: input.sourceText,
+          changelog: input.changelog,
         }),
       ),
   );
@@ -193,7 +202,7 @@ export function createServer(): McpServer {
     'seal_packet',
     {
       description:
-        'Write a versioned submission packet and copy sheet. Set confirmCopy and confirmPrivacy only after the user has agreed to the exact draft. A packet with blockers is saved as a draft and is not submittable.',
+        'Write a versioned submission packet and copy sheet. Set confirmCopy and confirmPrivacy only after the user has agreed to the exact draft. A packet with blockers is saved as a draft and is not submittable. Set privacyAnswersEntered only after the human has entered the Apple nutrition label. That records an attestation and does not write the label. policyAnswers for age rating, Play content rating, agreements, export compliance, and category are stored on the packet and are not posted. Category stays unsent until confirmed.',
       inputSchema: z.object({
         projectRoot: z.string(),
         stores: z.array(store),
@@ -211,6 +220,23 @@ export function createServer(): McpServer {
           .optional(),
         demoAccount: z.object({ username: z.string(), password: z.string() }).optional(),
         acknowledgeWarningIds: z.array(z.string()).optional(),
+        confirmedLocales: z.array(z.string()).optional(),
+        privacyAnswersEntered: z.boolean().optional(),
+        policyAnswers: z
+          .object({
+            ageRating: z.record(z.string(), z.string()).optional(),
+            contentRating: z.record(z.string(), z.string()).optional(),
+            agreements: z.record(z.string(), z.string()).optional(),
+            exportCompliance: z.record(z.string(), z.string()).optional(),
+            category: z
+              .object({
+                apple: z.string().optional(),
+                google: z.string().optional(),
+                confirmed: z.boolean().optional(),
+              })
+              .optional(),
+          })
+          .optional(),
         parentPacketId: z.string().optional(),
       }),
     },
@@ -268,6 +294,7 @@ export function createServer(): McpServer {
         playVersionCode: z.number().int().positive().optional(),
         playTrack: z.string().optional(),
         playBundlePath: z.string().optional(),
+        playDataSafetyFiled: z.boolean().optional(),
         release: z.enum(['manual', 'automatic']).default('manual'),
       }),
     },
@@ -283,6 +310,7 @@ export function createServer(): McpServer {
           playVersionCode: input.playVersionCode,
           playTrack: input.playTrack,
           playBundlePath: input.playBundlePath,
+          playDataSafetyFiled: input.playDataSafetyFiled,
         }),
       ),
   );
