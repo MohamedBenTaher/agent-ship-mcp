@@ -1,0 +1,5 @@
+{
+  "name": "harbor-monorepo",
+  "private": true,
+  "workspaces": ["apps/*", "packages/**"]
+}

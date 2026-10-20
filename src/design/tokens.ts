@@ -1,12 +1,15 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, type Stats } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import sharp from 'sharp';
+import { parse as parseYaml } from 'yaml';
 import { type DesignTokens, type Finding, finding, type Project, sha256 } from '../domain.js';
 
 const require = createRequire(import.meta.url);
 
 export const BUNDLED_FONT_FAMILY = 'Inter';
+
+const SKIP = new Set(['node_modules', 'build', '.dart_tool', 'Pods', '.gradle']);
 
 export function bundledFontPath(): string {
   return require.resolve('@fontsource/inter/files/inter-latin-400-normal.woff');
@@ -43,58 +46,78 @@ type PartialTokens = {
   backgroundOverride?: { path: string };
 };
 
+type StaticDesign = PartialTokens & { logoCandidates: string[] };
+
 export async function extractDesign(
   project: Project,
   backgroundPath?: string,
 ): Promise<{ tokens: DesignTokens; filesRead: string[]; findings: Finding[] }> {
   const filesRead: string[] = [];
   const base = defaultTokens();
-  const extracted = extractStatic(project.root, filesRead);
+  const native = extractNative(project.root, filesRead);
+  const framework = extractFramework(project.root, filesRead);
   const override = readOverrideFile(project.root, filesRead);
   const colors = {
     ...base.color,
-    ...extracted.color,
+    ...native.color,
+    ...framework.color,
     ...override.color,
   };
   let source: DesignTokens['source'] = 'inferred';
-  if (Object.keys(extracted.color ?? {}).length > 0) {
+  if (hasAnyColor(native.color) || hasAnyColor(framework.color)) {
     source = 'extracted';
   }
-  if (override.color && Object.keys(override.color).length > 0) {
+  if (hasAnyColor(override.color)) {
     source = 'override';
   }
 
   const logoPath = firstExisting(project.root, [
     override.logo?.path,
-    extracted.logo?.path,
+    ...native.logoCandidates,
+    ...framework.logoCandidates,
     'assets/icon.png',
     'assets/images/icon.png',
   ]);
-  if (!hasAnyColor(extracted.color) && !hasAnyColor(override.color) && logoPath) {
+  if (
+    !hasAnyColor(native.color) &&
+    !hasAnyColor(framework.color) &&
+    !hasAnyColor(override.color) &&
+    logoPath
+  ) {
     const dominant = await dominantColor(logoPath);
     colors.primary = dominant;
     colors.accent = dominant;
     source = 'inferred';
   }
 
-  const fontFile = resolveFont(project.root, override.font?.files?.[0]?.path);
-  const font = fontFile
+  const requestedFamily = override.font?.family ?? framework.font?.family ?? native.font?.family;
+  const fontFile = resolveFont(
+    project.root,
+    override.font?.files?.[0]?.path ?? framework.font?.files?.[0]?.path,
+  );
+  const font: DesignTokens['font'] = fontFile
     ? {
-        family: override.font?.family ?? extracted.font?.family ?? BUNDLED_FONT_FAMILY,
+        family: requestedFamily ?? BUNDLED_FONT_FAMILY,
         files: [{ weight: 400, path: fontFile, sha256: sha256(readFileSync(fontFile)) }],
         bundledFallback: false,
       }
-    : base.font;
+    : {
+        ...base.font,
+        substitution:
+          requestedFamily && requestedFamily !== BUNDLED_FONT_FAMILY
+            ? requestedFamily
+            : BUNDLED_FONT_FAMILY,
+      };
 
   const background = backgroundPath ?? override.backgroundOverride?.path;
   const resolvedBackground = background ? resolveExisting(project.root, background) : undefined;
 
   const tokens: DesignTokens = {
-    source: font.bundledFallback && source !== 'override' ? 'inferred' : source,
+    source,
     color: colors,
     font,
-    spacing: override.spacing ?? extracted.spacing ?? base.spacing,
-    radius: override.radius ?? extracted.radius ?? base.radius,
+    spacing: override.spacing ?? framework.spacing ?? native.spacing ?? base.spacing,
+    radius: override.radius ?? framework.radius ?? native.radius ?? base.radius,
   };
   if (logoPath) {
     tokens.logo = { path: logoPath, sha256: sha256(readFileSync(logoPath)) };
@@ -124,30 +147,149 @@ export async function extractDesign(
   return { tokens, filesRead, findings };
 }
 
-function extractStatic(root: string, filesRead: string[]): PartialTokens {
-  const tokens: PartialTokens = { color: {} };
+function extractNative(root: string, filesRead: string[]): StaticDesign {
+  const tokens: StaticDesign = { color: {}, logoCandidates: [] };
+  readColorsXml(root, tokens, filesRead);
+  readAssetCatalogColors(root, tokens, filesRead);
+  readExpoStatic(root, tokens, filesRead);
+  readFlutterLauncher(root, tokens, filesRead);
+  const appIcon = findAppIcon(root);
+  if (appIcon) {
+    tokens.logoCandidates.push(appIcon);
+  }
+  const mipmap = findMipmap(root);
+  if (mipmap) {
+    tokens.logoCandidates.push(mipmap);
+  }
+  return tokens;
+}
+
+function extractFramework(root: string, filesRead: string[]): StaticDesign {
+  const tokens: StaticDesign = { color: {}, logoCandidates: [] };
+  readTailwind(root, tokens, filesRead);
+  readDartThemes(root, tokens, filesRead);
+  return tokens;
+}
+
+function readColorsXml(root: string, tokens: StaticDesign, filesRead: string[]): void {
   const xml = path.join(root, 'android', 'app', 'src', 'main', 'res', 'values', 'colors.xml');
-  if (existsSync(xml)) {
-    filesRead.push(path.relative(root, xml));
-    const text = readFileSync(xml, 'utf8');
-    for (const match of text.matchAll(
-      /<color name="([^"]+)">\s*(#[0-9A-Fa-f]{6,8})\s*<\/color>/g,
-    )) {
-      const name = match[1];
-      const hex = match[2];
-      if (name && hex) {
-        assignColor(tokens, name, hex.slice(0, 7));
-      }
+  if (!isRealFile(xml)) {
+    return;
+  }
+  filesRead.push(path.relative(root, xml));
+  const text = readFileSync(xml, 'utf8');
+  for (const match of text.matchAll(/<color name="([^"]+)">\s*(#[0-9A-Fa-f]{6,8})\s*<\/color>/g)) {
+    const name = match[1];
+    const hex = match[2] ? normalizeHex(match[2]) : undefined;
+    if (name && hex) {
+      assignColor(tokens, name, hex);
     }
   }
-  const tailwind = ['tailwind.config.js', 'tailwind.config.ts'].map((file) =>
-    path.join(root, file),
-  );
-  for (const file of tailwind) {
-    if (!existsSync(file)) {
-      continue;
+}
+
+function readAssetCatalogColors(root: string, tokens: StaticDesign, filesRead: string[]): void {
+  walkReal(path.join(root, 'ios'), 6, (file) => {
+    if (!file.endsWith(`${path.sep}Contents.json`) || !file.includes('.colorset')) {
+      return;
     }
     filesRead.push(path.relative(root, file));
+    const name = path.basename(path.dirname(file), '.colorset');
+    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    const record = asRecord(parsed);
+    const entries = record?.colors;
+    if (!Array.isArray(entries)) {
+      return;
+    }
+    for (const entry of entries) {
+      const color = asRecord(asRecord(entry)?.color);
+      const components = asRecord(color?.components);
+      const hex = components ? componentsToHex(components) : undefined;
+      if (hex) {
+        assignColor(tokens, name, hex);
+      }
+    }
+  });
+}
+
+function readExpoStatic(root: string, tokens: StaticDesign, filesRead: string[]): void {
+  const expo = readExpoManifest(root, filesRead);
+  if (!expo) {
+    return;
+  }
+  const icon = stringField(expo.icon);
+  if (icon) {
+    tokens.logoCandidates.push(icon);
+  }
+  const splash = asRecord(expo.splash);
+  const splashColor = stringField(splash?.backgroundColor);
+  const splashHex = splashColor ? normalizeHex(splashColor) : undefined;
+  if (splashHex) {
+    assignColor(tokens, 'background', splashHex);
+  }
+  const android = asRecord(expo.android);
+  const adaptive = asRecord(android?.adaptiveIcon);
+  const adaptiveColor = stringField(adaptive?.backgroundColor);
+  const adaptiveHex = adaptiveColor ? normalizeHex(adaptiveColor) : undefined;
+  if (adaptiveHex && !tokens.color?.background) {
+    assignColor(tokens, 'background', adaptiveHex);
+  }
+  const foreground = stringField(adaptive?.foregroundImage);
+  if (foreground) {
+    tokens.logoCandidates.push(foreground);
+  }
+}
+
+function readExpoManifest(root: string, filesRead: string[]): Record<string, unknown> | undefined {
+  for (const name of ['app.json', 'app.config.json']) {
+    const file = path.join(root, name);
+    if (!isRealFile(file)) {
+      continue;
+    }
+    filesRead.push(name);
+    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    const record = asRecord(parsed);
+    if (!record) {
+      continue;
+    }
+    return asRecord(record.expo) ?? record;
+  }
+  return undefined;
+}
+
+function readFlutterLauncher(root: string, tokens: StaticDesign, filesRead: string[]): void {
+  const file = path.join(root, 'pubspec.yaml');
+  if (!isRealFile(file)) {
+    return;
+  }
+  const parsed: unknown = parseYaml(readFileSync(file, 'utf8'));
+  const record = asRecord(parsed);
+  const icons = asRecord(record?.flutter_launcher_icons) ?? asRecord(record?.flutter_icons);
+  if (!icons) {
+    return;
+  }
+  filesRead.push('pubspec.yaml');
+  const image = stringField(icons.image_path);
+  const foreground = stringField(icons.adaptive_icon_foreground);
+  if (image) {
+    tokens.logoCandidates.push(image);
+  }
+  if (foreground) {
+    tokens.logoCandidates.push(foreground);
+  }
+  const background = stringField(icons.adaptive_icon_background);
+  const hex = background ? normalizeHex(background) : undefined;
+  if (hex) {
+    assignColor(tokens, 'background', hex);
+  }
+}
+
+function readTailwind(root: string, tokens: StaticDesign, filesRead: string[]): void {
+  for (const name of ['tailwind.config.js', 'tailwind.config.ts']) {
+    const file = path.join(root, name);
+    if (!isRealFile(file)) {
+      continue;
+    }
+    filesRead.push(name);
     const text = readFileSync(file, 'utf8');
     if (text.includes('=>') || text.includes('function')) {
       continue;
@@ -155,15 +297,24 @@ function extractStatic(root: string, filesRead: string[]): PartialTokens {
     for (const match of text.matchAll(
       /(background|surface|text|primary|secondary|accent)\s*:\s*['"](#[0-9A-Fa-f]{6})['"]/g,
     )) {
-      const name = match[1];
+      const colorName = match[1];
       const hex = match[2];
-      if (name && hex) {
-        assignColor(tokens, name, hex);
+      if (colorName && hex) {
+        assignColor(tokens, colorName, hex);
       }
     }
   }
-  const themeFiles = findDartThemes(root);
-  for (const file of themeFiles) {
+}
+
+function readDartThemes(root: string, tokens: StaticDesign, filesRead: string[]): void {
+  const found: string[] = [];
+  walkReal(path.join(root, 'lib'), 6, (file) => {
+    const base = path.basename(file);
+    if (base.endsWith('.dart') && /theme|color/i.test(base)) {
+      found.push(file);
+    }
+  });
+  for (const file of found.slice(0, 200)) {
     filesRead.push(path.relative(root, file));
     const text = readFileSync(file, 'utf8');
     if (text.includes('ThemeData(') && text.includes('=>')) {
@@ -183,59 +334,69 @@ function extractStatic(root: string, filesRead: string[]): PartialTokens {
       }
     }
   }
-  return tokens;
 }
 
-function findDartThemes(root: string): string[] {
-  const lib = path.join(root, 'lib');
-  if (!existsSync(lib)) {
-    return [];
-  }
+function findAppIcon(root: string): string | undefined {
   const found: string[] = [];
-  walk(lib, 0, found);
-  return found.slice(0, 200);
+  walkReal(path.join(root, 'ios'), 6, (file) => {
+    if (
+      file.includes(`${path.sep}AppIcon.appiconset${path.sep}`) &&
+      file.toLowerCase().endsWith('.png')
+    ) {
+      found.push(file);
+    }
+  });
+  found.sort((left, right) => iconScore(right) - iconScore(left));
+  const best = found[0];
+  return best ? path.relative(root, best) : undefined;
 }
 
-function walk(dir: string, depth: number, found: string[]): void {
-  if (depth > 6 || found.length >= 200) {
-    return;
-  }
-  for (const entry of readdirSync(dir)) {
-    const next = path.join(dir, entry);
-    const stat = statSync(next);
-    if (stat.isDirectory()) {
-      walk(next, depth + 1, found);
-    } else if (entry.endsWith('.dart') && /theme|color/i.test(entry)) {
-      found.push(next);
+function findMipmap(root: string): string | undefined {
+  const res = path.join(root, 'android', 'app', 'src', 'main', 'res');
+  const order = ['xxxhdpi', 'xxhdpi', 'xhdpi', 'hdpi', 'mdpi'];
+  for (const density of order) {
+    const candidate = path.join(res, `mipmap-${density}`, 'ic_launcher.png');
+    if (isRealFile(candidate)) {
+      return path.relative(root, candidate);
     }
   }
+  return undefined;
+}
+
+function iconScore(file: string): number {
+  const name = path.basename(file);
+  if (name.includes('1024')) {
+    return 10;
+  }
+  const scale = name.match(/@(\d)x/);
+  return scale?.[1] ? Number(scale[1]) : 1;
 }
 
 function readOverrideFile(root: string, filesRead: string[]): PartialTokens {
   const file = path.join(root, 'agentship.tokens.json');
-  if (!existsSync(file)) {
+  if (!isRealFile(file)) {
     return {};
   }
   filesRead.push('agentship.tokens.json');
-  const parsed = JSON.parse(readFileSync(file, 'utf8')) as PartialTokens;
-  return parsed;
+  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  return asRecord(parsed) ? (parsed as PartialTokens) : {};
 }
 
 function assignColor(tokens: PartialTokens, name: string, hex: string): void {
   const color = tokens.color ?? {};
   tokens.color = color;
-  const key = name.toLowerCase();
-  if (key === 'background' || key === 'colorbackground') {
-    color.background = hex;
-  } else if (key === 'surface') {
-    color.surface = hex;
-  } else if (key === 'text' || key === 'onbackground' || key === 'onsurface') {
+  const key = name.toLowerCase().replace(/[^a-z]/g, '');
+  if (key.includes('onsurface') || key.includes('onbackground') || key === 'text') {
     color.text = hex;
-  } else if (key === 'primary' || key === 'colorprimary') {
-    color.primary = hex;
-  } else if (key === 'secondary' || key === 'colorsecondary') {
+  } else if (key.includes('background')) {
+    color.background = hex;
+  } else if (key.includes('surface')) {
+    color.surface = hex;
+  } else if (key.includes('secondary')) {
     color.secondary = hex;
-  } else if (key === 'accent' || key === 'coloraccent') {
+  } else if (key.includes('primary')) {
+    color.primary = hex;
+  } else if (key.includes('accent')) {
     color.accent = hex;
   }
 }
@@ -252,17 +413,56 @@ async function dominantColor(file: string): Promise<string> {
     .join('')}`;
 }
 
+function normalizeHex(hex: string): string | undefined {
+  const match = /^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/.exec(hex.trim());
+  const digits = match?.[1];
+  if (!digits) {
+    return undefined;
+  }
+  if (digits.length === 8) {
+    return `#${digits.slice(2)}`;
+  }
+  return `#${digits}`;
+}
+
+function componentsToHex(components: Record<string, unknown>): string | undefined {
+  const red = componentByte(components.red);
+  const green = componentByte(components.green);
+  const blue = componentByte(components.blue);
+  if (red === undefined || green === undefined || blue === undefined) {
+    return undefined;
+  }
+  return `#${[red, green, blue].map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function componentByte(value: unknown): number | undefined {
+  if (typeof value !== 'string' && typeof value !== 'number') {
+    return undefined;
+  }
+  const text = String(value).trim();
+  if (/^0x[0-9a-f]+$/i.test(text)) {
+    return Number.parseInt(text.slice(2), 16);
+  }
+  const parsed = Number(text);
+  if (!Number.isFinite(parsed)) {
+    return undefined;
+  }
+  if (parsed <= 1) {
+    return Math.round(parsed * 255);
+  }
+  return Math.round(parsed);
+}
+
 function resolveFont(root: string, requested: string | undefined): string | undefined {
   if (!requested) {
     return undefined;
   }
-  const resolved = resolveExisting(root, requested);
-  return resolved;
+  return resolveExisting(root, requested);
 }
 
 function resolveExisting(root: string, requested: string): string | undefined {
   const absolute = path.isAbsolute(requested) ? requested : path.join(root, requested);
-  return existsSync(absolute) ? absolute : undefined;
+  return isRealFile(absolute) ? absolute : undefined;
 }
 
 function firstExisting(root: string, candidates: Array<string | undefined>): string | undefined {
@@ -276,4 +476,56 @@ function firstExisting(root: string, candidates: Array<string | undefined>): str
     }
   }
   return undefined;
+}
+
+function walkReal(dir: string, depth: number, visit: (file: string) => void): void {
+  if (depth < 0 || !isRealDirectory(dir)) {
+    return;
+  }
+  for (const entry of readdirSync(dir)) {
+    if (SKIP.has(entry)) {
+      continue;
+    }
+    const next = path.join(dir, entry);
+    const stat = safeLstat(next);
+    if (!stat || stat.isSymbolicLink()) {
+      continue;
+    }
+    if (stat.isDirectory()) {
+      walkReal(next, depth - 1, visit);
+      continue;
+    }
+    if (stat.isFile()) {
+      visit(next);
+    }
+  }
+}
+
+function isRealFile(file: string): boolean {
+  const stat = safeLstat(file);
+  return Boolean(stat && !stat.isSymbolicLink() && stat.isFile());
+}
+
+function isRealDirectory(dir: string): boolean {
+  const stat = safeLstat(dir);
+  return Boolean(stat && !stat.isSymbolicLink() && stat.isDirectory());
+}
+
+function safeLstat(file: string): Stats | undefined {
+  try {
+    return lstatSync(file);
+  } catch {
+    return undefined;
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+function stringField(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
 }

@@ -1,0 +1,11 @@
+{
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "987654321",
+        "appleId": "person@example.com",
+        "password": "super-secret-password"
+      }
+    }
+  }
+}

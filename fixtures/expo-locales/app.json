@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Locale Harbor",
+    "version": "1.3.0",
+    "locales": {
+      "en-US": "./locales/en-US.json",
+      "ja": "./locales/ja.json",
+      "fr": { "ios": "./locales/fr.json" }
+    },
+    "ios": {
+      "bundleIdentifier": "com.example.locales",
+      "buildNumber": "4",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "com.example.locales",
+      "versionCode": 4
+    }
+  }
+}

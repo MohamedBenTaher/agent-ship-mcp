@@ -1,0 +1,23 @@
+{
+  "fixture": "react-native-basic",
+  "capture": {
+    "id": "list",
+    "locale": "en-US",
+    "width": 900,
+    "height": 1600
+  },
+  "caption": {
+    "headline": "The shared list",
+    "subhead": "What the household needs"
+  },
+  "feature": {
+    "headline": "Harbor",
+    "subhead": "A shared shopping list",
+    "locale": "en-US"
+  },
+  "sha256": {
+    "apple.iphone": "93acf7fc4feaec4ebdd0b76aa9ea6c391adc1489f20c8219f4291c7f6fc9fe24",
+    "play.phone": "58af4ea86a594c844c24f7303d64d3f8ce33c91bbded68c27c430c3b20ff6d6e",
+    "play.feature_graphic": "9f68645471d742adc0d10388d712f51b4d3ae8f4a2d7d797d4c0aa24fbee9b7d"
+  }
+}

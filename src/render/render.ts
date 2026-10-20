@@ -13,6 +13,7 @@ import {
   type Store,
   sha256,
 } from '../domain.js';
+import { policyHits } from '../metadata/limits.js';
 import { loadSnapshot, pair } from '../snapshot.js';
 import { containedSize, featureGraphicBox, screenshotBox } from './layout.js';
 
@@ -74,6 +75,7 @@ export async function renderScreenshots(input: {
       );
       continue;
     }
+    findings.push(...captionPolicyFindings(caption.headline, caption.subhead));
     for (const slot of slots) {
       const rendered = await renderFramed({
         tokens: input.project.design,
@@ -102,6 +104,22 @@ export async function renderScreenshots(input: {
       });
     }
   }
+  if (input.stores.includes('google') && input.project.platforms.includes('android')) {
+    const target = snapshot.implementation_choices.play_phone_screenshot_count_target;
+    const phones = assets.filter((asset) => asset.slot === 'play.phone').length;
+    if (phones < target) {
+      findings.push(
+        finding({
+          id: 'asset.play_phone.below_target',
+          severity: 'warning',
+          store: 'google',
+          stage: 'assets',
+          message: `Play phone screenshots are ${phones}. The snapshot target is ${target}. Publish still allows fewer when the minimum count is met.`,
+          fix: 'Add captures until the Play phone set reaches the snapshot target.',
+        }),
+      );
+    }
+  }
   if (input.stores.includes('google')) {
     const icon = await inspectPlayIcon(input.project, input.outputDir);
     if (icon.asset) {
@@ -123,6 +141,7 @@ export async function renderFeatureGraphic(input: {
   const [width, height] = pair(snapshot.google_play.feature_graphic.px, 'feature graphic');
   mkdirSync(input.outputDir, { recursive: true });
   const output = path.join(input.outputDir, `play-feature-${input.locale}.png`);
+  const findings = captionPolicyFindings(input.headline, input.subhead ?? '');
   const rendered = await renderFramed({
     tokens: input.project.design,
     headline: input.headline,
@@ -143,7 +162,7 @@ export async function renderFeatureGraphic(input: {
     hasAlpha: rendered.hasAlpha,
     captureIds: [],
   };
-  return { asset, findings: rendered.findings };
+  return { asset, findings: [...findings, ...rendered.findings] };
 }
 
 async function renderFramed(input: {
@@ -205,15 +224,13 @@ async function renderFramed(input: {
       },
     };
   }
-  const background = input.tokens.backgroundOverride
-    ? `data:image/png;base64,${readFileSync(input.tokens.backgroundOverride.path).toString('base64')}`
-    : undefined;
   const tree = frameTree({
     tokens: input.tokens,
     headline: input.headline,
     subhead: input.subhead,
     captureNode,
-    background,
+    paddingX: box.paddingX,
+    paddingY: box.paddingY,
   });
   const svg = await satori(tree, {
     width: input.width,
@@ -229,10 +246,17 @@ async function renderFramed(input: {
   });
   const raster = new Resvg(svg, {
     fitTo: { mode: 'width', value: input.width },
+    background: 'rgba(0, 0, 0, 0)',
   }).render();
-  const flattened = await sharp(raster.asPng())
+  const foreground = await sharp(raster.asPng())
     .resize(input.width, input.height, { fit: 'fill' })
+    .png()
+    .toBuffer();
+  const base = await backgroundLayer(input.tokens, input.width, input.height);
+  const flattened = await sharp(base)
+    .composite([{ input: foreground, blend: 'over' }])
     .flatten({ background: input.tokens.color.background })
+    .removeAlpha()
     .png()
     .toBuffer();
   writeFileSync(input.output, flattened);
@@ -251,7 +275,8 @@ function frameTree(input: {
   headline: string;
   subhead: string;
   captureNode?: SatoriNode;
-  background?: string;
+  paddingX: number;
+  paddingY: number;
 }): SatoriNode {
   const children: SatoriNode[] = [
     {
@@ -311,7 +336,7 @@ function frameTree(input: {
     children.push({
       type: 'img',
       props: {
-        src: `data:image/png;base64,${logo.toString('base64')}`,
+        src: dataUri(logo),
         width: 72,
         height: 72,
         style: { width: 72, height: 72, marginTop: input.tokens.spacing },
@@ -326,13 +351,87 @@ function frameTree(input: {
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        backgroundColor: input.tokens.color.background,
-        backgroundImage: input.background ? `url(${input.background})` : undefined,
-        padding: 48,
+        backgroundColor: 'transparent',
+        paddingTop: input.paddingY,
+        paddingBottom: input.paddingY,
+        paddingLeft: input.paddingX,
+        paddingRight: input.paddingX,
       },
       children,
     },
   };
+}
+
+function captionPolicyFindings(headline: string, subhead: string): Finding[] {
+  const findings: Finding[] = [];
+  const fields = [
+    ['headline', headline],
+    ['subhead', subhead],
+  ] as const;
+  for (const [field, value] of fields) {
+    const hit = policyHits(value);
+    if (!hit) {
+      continue;
+    }
+    findings.push(
+      finding({
+        id: 'metadata.policy_wording',
+        severity: 'warning',
+        store: 'both',
+        stage: 'assets',
+        field,
+        message: `Screenshot caption ${field} contains the ranking or price claim "${hit}".`,
+        fix: 'Remove the claim. Captions and feature-graphic headlines use the metadata denylist.',
+      }),
+    );
+  }
+  return findings;
+}
+
+async function backgroundLayer(
+  tokens: DesignTokens,
+  width: number,
+  height: number,
+): Promise<Buffer> {
+  if (tokens.backgroundOverride) {
+    return sharp(tokens.backgroundOverride.path)
+      .resize(width, height, { fit: 'cover', position: 'centre' })
+      .flatten({ background: tokens.color.background })
+      .removeAlpha()
+      .png()
+      .toBuffer();
+  }
+  return sharp({
+    create: {
+      width,
+      height,
+      channels: 3,
+      background: tokens.color.background,
+    },
+  })
+    .png()
+    .toBuffer();
+}
+
+function dataUri(bytes: Buffer): string {
+  return `data:${sniffImageMime(bytes)};base64,${bytes.toString('base64')}`;
+}
+
+function sniffImageMime(bytes: Buffer): string {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e) {
+    return 'image/png';
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes.toString('ascii', 0, 4) === 'RIFF' &&
+    bytes.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  return 'image/png';
 }
 
 async function inspectPlayIcon(

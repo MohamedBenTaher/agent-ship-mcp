@@ -1,0 +1,403 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import sharp from 'sharp';
+import {
+  detectProject,
+  extractProjectDesign,
+  runRenderFeature,
+  runRenderScreenshots,
+} from '../src/pipeline.js';
+import { featureGraphicBox, screenshotBox } from '../src/render/layout.js';
+import { loadSnapshot, pair } from '../src/snapshot.js';
+import { cleanup, stageFixture, useHome, writeCapture } from './helpers.js';
+
+const goldenPath = path.resolve(
+  path.dirname(new URL(import.meta.url).pathname),
+  'goldens/screenshot-studio.json',
+);
+
+type Golden = {
+  fixture: string;
+  capture: { id: string; locale: string; width: number; height: number };
+  caption: { headline: string; subhead: string };
+  feature: { headline: string; subhead: string; locale: string };
+  sha256: {
+    'apple.iphone': string;
+    'play.phone': string;
+    'play.feature_graphic': string;
+  };
+};
+
+type Rgb = { r: number; g: number; b: number };
+
+describe('screenshot studio', () => {
+  let home = '';
+  const dirs: string[] = [];
+
+  beforeEach(async () => {
+    home = await useHome();
+    dirs.push(home);
+  });
+
+  afterEach(async () => {
+    await cleanup(...dirs);
+    dirs.length = 0;
+  });
+
+  it('matches committed golden hashes across two renders', async () => {
+    const golden = JSON.parse(readFileSync(goldenPath, 'utf8')) as Golden;
+    const root = await stageFixture(golden.fixture);
+    dirs.push(root);
+    const captures = await mkdtemp(path.join(tmpdir(), 'captures-golden-'));
+    dirs.push(captures);
+    const capturePath = path.join(captures, 'one.png');
+    await writeCapture(capturePath, golden.capture.width, golden.capture.height);
+    await detectProject(root);
+    const first = await renderStudio(root, capturePath, golden);
+    const second = await renderStudio(root, capturePath, golden);
+    assert.deepEqual(second.hashes, first.hashes);
+    assert.deepEqual(second.bytes, first.bytes);
+
+    const snapshot = loadSnapshot();
+    const iphone = pair(snapshot.implementation_choices.apple_iphone_screenshot_px, 'iphone');
+    const phone = pair(snapshot.implementation_choices.play_phone_screenshot_px, 'phone');
+    const cover = pair(snapshot.google_play.feature_graphic.px, 'feature');
+    assert.deepEqual(iphone, [1206, 2622]);
+    assert.deepEqual(phone, [1080, 1920]);
+    assert.deepEqual(cover, [1024, 500]);
+    assert.deepEqual(first.sizes['apple.iphone'], iphone);
+    assert.deepEqual(first.sizes['play.phone'], phone);
+    assert.deepEqual(first.sizes['play.feature_graphic'], cover);
+    for (const file of Object.values(first.paths)) {
+      const meta = await sharp(file).metadata();
+      assert.equal(meta.hasAlpha, false);
+    }
+
+    const background = hex('#102030');
+    const phoneBox = screenshotBox(iphone[0], iphone[1]);
+    const coverBox = featureGraphicBox(cover[0], cover[1]);
+    assert.equal(coverBox.paddingX, Math.round(cover[0] * 0.1));
+    assert.equal(coverBox.paddingY, Math.round(cover[1] * 0.1));
+    const phoneInk = await firstInkX(first.paths['apple.iphone'], background);
+    const coverInk = await firstInkX(first.paths['play.feature_graphic'], background);
+    assert.ok(
+      Math.abs(phoneInk - phoneBox.paddingX) <= 24,
+      `iPhone caption starts at x=${phoneInk}, screenshot padding is ${phoneBox.paddingX}`,
+    );
+    assert.ok(
+      Math.abs(coverInk - coverBox.paddingX) <= 24,
+      `feature caption starts at x=${coverInk}, center-80% padding is ${coverBox.paddingX}`,
+    );
+
+    if (process.env.UPDATE_GOLDENS === '1') {
+      golden.sha256 = first.hashes;
+      writeFileSync(goldenPath, `${JSON.stringify(golden, null, 2)}\n`);
+    }
+    assert.deepEqual(first.hashes, golden.sha256);
+  });
+
+  it('emits an iPad screenshot only when the project supports iPad', async () => {
+    const snapshot = loadSnapshot();
+    const ipadSize = pair(snapshot.implementation_choices.apple_ipad_screenshot_px, 'ipad');
+    assert.deepEqual(ipadSize, [2064, 2752]);
+
+    const ipadRoot = await stageFixture('rn-ipad');
+    dirs.push(ipadRoot);
+    const captures = await mkdtemp(path.join(tmpdir(), 'captures-ipad-'));
+    dirs.push(captures);
+    await writeCapture(path.join(captures, 'one.png'), 900, 1600);
+    const detected = await detectProject(ipadRoot);
+    assert.equal(detected.chosen?.identity.ios?.supportsIpad, true);
+    const ipadShots = await runRenderScreenshots({
+      projectRoot: ipadRoot,
+      stores: ['apple'],
+      captures: [{ id: 'list', path: path.join(captures, 'one.png'), locale: 'en-US' }],
+      captions: [
+        { captureId: 'list', locale: 'en-US', headline: 'The shared list', subhead: 'On iPad' },
+      ],
+    });
+    const ipad = ipadShots.assets.find((asset) => asset.slot === 'apple.ipad');
+    assert.ok(ipad);
+    assert.deepEqual([ipad.width, ipad.height], ipadSize);
+    const meta = await sharp(ipad.path).metadata();
+    assert.equal(meta.hasAlpha, false);
+
+    const phoneRoot = await stageFixture('react-native-basic');
+    dirs.push(phoneRoot);
+    await detectProject(phoneRoot);
+    const phoneShots = await runRenderScreenshots({
+      projectRoot: phoneRoot,
+      stores: ['apple'],
+      captures: [{ id: 'list', path: path.join(captures, 'one.png'), locale: 'en-US' }],
+      captions: [
+        { captureId: 'list', locale: 'en-US', headline: 'The shared list', subhead: 'On iPhone' },
+      ],
+    });
+    assert.equal(
+      phoneShots.assets.some((asset) => asset.slot === 'apple.ipad'),
+      false,
+    );
+    assert.equal(
+      phoneShots.assets.some((asset) => asset.slot === 'apple.iphone'),
+      true,
+    );
+  });
+
+  it('keeps an imported background after flatten and changes the hash', async () => {
+    const root = await stageFixture('react-native-basic');
+    dirs.push(root);
+    const captures = await mkdtemp(path.join(tmpdir(), 'captures-bg-'));
+    dirs.push(captures);
+    const capturePath = path.join(captures, 'one.png');
+    await writeCapture(capturePath, 900, 1600);
+    const backgroundPath = path.join(captures, 'paper.jpg');
+    await sharp({
+      create: {
+        width: 64,
+        height: 64,
+        channels: 3,
+        background: { r: 255, g: 0, b: 170 },
+      },
+    })
+      .jpeg({ quality: 100 })
+      .toFile(backgroundPath);
+    await detectProject(root);
+    const solid = await runRenderFeature({
+      projectRoot: root,
+      locale: 'en-US',
+      headline: 'Harbor',
+      subhead: 'A shared shopping list',
+    });
+    assert.ok(solid.asset);
+    const solidCorner = await pixel(solid.asset.path, 1, 1);
+    assert.deepEqual(solidCorner, hex('#102030'));
+    await extractProjectDesign(root, backgroundPath);
+    const painted = await runRenderFeature({
+      projectRoot: root,
+      locale: 'en-US',
+      headline: 'Harbor',
+      subhead: 'A shared shopping list',
+    });
+    assert.ok(painted.asset);
+    assert.notEqual(painted.asset.sha256, solid.asset.sha256);
+    const again = await runRenderFeature({
+      projectRoot: root,
+      locale: 'en-US',
+      headline: 'Harbor',
+      subhead: 'A shared shopping list',
+    });
+    assert.equal(again.asset?.sha256, painted.asset.sha256);
+
+    const corner = await pixel(painted.asset.path, 1, 1);
+    assert.ok(corner.r > 240 && corner.g < 20 && corner.b > 140 && corner.b < 200);
+    assert.ok(Math.abs(corner.r - solidCorner.r) > 40);
+    const meta = await sharp(painted.asset.path).metadata();
+    assert.equal(meta.hasAlpha, false);
+  });
+
+  it('runs caption headlines through the metadata denylist', async () => {
+    const root = await stageFixture('react-native-basic');
+    dirs.push(root);
+    const captures = await mkdtemp(path.join(tmpdir(), 'captures-deny-'));
+    dirs.push(captures);
+    await writeCapture(path.join(captures, 'one.png'), 400, 800);
+    await detectProject(root);
+    const blocked = await runRenderScreenshots({
+      projectRoot: root,
+      stores: ['apple'],
+      captures: [{ id: 'list', path: path.join(captures, 'one.png'), locale: 'en-US' }],
+      captions: [
+        { captureId: 'list', locale: 'en-US', headline: 'Best list', subhead: 'Household needs' },
+      ],
+    });
+    assert.equal(
+      blocked.findings.some(
+        (item) => item.id === 'metadata.policy_wording' && item.severity === 'warning',
+      ),
+      true,
+    );
+    assert.ok(blocked.assets.some((asset) => asset.slot === 'apple.iphone'));
+
+    const freezer = await runRenderScreenshots({
+      projectRoot: root,
+      stores: ['apple'],
+      captures: [{ id: 'list', path: path.join(captures, 'one.png'), locale: 'en-US' }],
+      captions: [
+        { captureId: 'list', locale: 'en-US', headline: 'Freezer', subhead: 'Packed cold' },
+      ],
+    });
+    assert.equal(
+      freezer.findings.some((item) => item.id === 'metadata.policy_wording'),
+      false,
+    );
+
+    const feature = await runRenderFeature({
+      projectRoot: root,
+      locale: 'en-US',
+      headline: '#1 Harbor',
+      subhead: 'A shared shopping list',
+    });
+    assert.equal(
+      feature.findings.some(
+        (item) => item.id === 'metadata.policy_wording' && item.field === 'headline',
+      ),
+      true,
+    );
+  });
+
+  it('warns when the Play phone set is under the snapshot target', async () => {
+    const root = await stageFixture('react-native-basic');
+    dirs.push(root);
+    const captures = await mkdtemp(path.join(tmpdir(), 'captures-count-'));
+    dirs.push(captures);
+    const files = ['one.png', 'two.png', 'three.png', 'four.png'];
+    for (const file of files) {
+      await writeCapture(path.join(captures, file), 400, 800);
+    }
+    await detectProject(root);
+    const snapshot = loadSnapshot();
+    const target = snapshot.implementation_choices.play_phone_screenshot_count_target;
+    assert.equal(target, 4);
+    const short = await runRenderScreenshots({
+      projectRoot: root,
+      stores: ['google'],
+      captures: [
+        { id: 'one', path: path.join(captures, 'one.png'), locale: 'en-US' },
+        { id: 'two', path: path.join(captures, 'two.png'), locale: 'en-US' },
+      ],
+      captions: [
+        { captureId: 'one', locale: 'en-US', headline: 'One', subhead: 'First' },
+        { captureId: 'two', locale: 'en-US', headline: 'Two', subhead: 'Second' },
+      ],
+    });
+    assert.equal(
+      short.findings.some((item) => item.id === 'asset.play_phone.below_target'),
+      true,
+    );
+    const full = await runRenderScreenshots({
+      projectRoot: root,
+      stores: ['google'],
+      captures: files.map((file, index) => ({
+        id: `c${index}`,
+        path: path.join(captures, file),
+        locale: 'en-US',
+      })),
+      captions: files.map((_file, index) => ({
+        captureId: `c${index}`,
+        locale: 'en-US',
+        headline: `Shot ${index}`,
+        subhead: 'Ready',
+      })),
+    });
+    assert.equal(
+      full.findings.some((item) => item.id === 'asset.play_phone.below_target'),
+      false,
+    );
+    assert.equal(full.assets.filter((asset) => asset.slot === 'play.phone').length, target);
+  });
+});
+
+async function renderStudio(
+  root: string,
+  capturePath: string,
+  golden: Golden,
+): Promise<{
+  hashes: Golden['sha256'];
+  bytes: Record<keyof Golden['sha256'], Buffer>;
+  paths: Record<keyof Golden['sha256'], string>;
+  sizes: Record<keyof Golden['sha256'], [number, number]>;
+}> {
+  const screenshots = await runRenderScreenshots({
+    projectRoot: root,
+    stores: ['apple', 'google'],
+    captures: [
+      {
+        id: golden.capture.id,
+        path: capturePath,
+        locale: golden.capture.locale,
+      },
+    ],
+    captions: [
+      {
+        captureId: golden.capture.id,
+        locale: golden.capture.locale,
+        headline: golden.caption.headline,
+        subhead: golden.caption.subhead,
+      },
+    ],
+  });
+  const feature = await runRenderFeature({
+    projectRoot: root,
+    locale: golden.feature.locale,
+    headline: golden.feature.headline,
+    subhead: golden.feature.subhead,
+  });
+  assert.ok(feature.asset);
+  const bySlot = new Map(screenshots.assets.map((asset) => [asset.slot, asset]));
+  const iphone = bySlot.get('apple.iphone');
+  const phone = bySlot.get('play.phone');
+  assert.ok(iphone);
+  assert.ok(phone);
+  const paths = {
+    'apple.iphone': iphone.path,
+    'play.phone': phone.path,
+    'play.feature_graphic': feature.asset.path,
+  };
+  return {
+    hashes: {
+      'apple.iphone': iphone.sha256,
+      'play.phone': phone.sha256,
+      'play.feature_graphic': feature.asset.sha256,
+    },
+    bytes: {
+      'apple.iphone': readFileSync(paths['apple.iphone']),
+      'play.phone': readFileSync(paths['play.phone']),
+      'play.feature_graphic': readFileSync(paths['play.feature_graphic']),
+    },
+    paths,
+    sizes: {
+      'apple.iphone': [iphone.width, iphone.height],
+      'play.phone': [phone.width, phone.height],
+      'play.feature_graphic': [feature.asset.width, feature.asset.height],
+    },
+  };
+}
+
+function hex(value: string): Rgb {
+  return {
+    r: Number.parseInt(value.slice(1, 3), 16),
+    g: Number.parseInt(value.slice(3, 5), 16),
+    b: Number.parseInt(value.slice(5, 7), 16),
+  };
+}
+
+async function pixel(file: string, x: number, y: number): Promise<Rgb> {
+  const { data, info } = await sharp(file).raw().toBuffer({ resolveWithObject: true });
+  const index = (y * info.width + x) * info.channels;
+  return {
+    r: data[index] ?? 0,
+    g: data[index + 1] ?? 0,
+    b: data[index + 2] ?? 0,
+  };
+}
+
+async function firstInkX(file: string, background: Rgb): Promise<number> {
+  const { data, info } = await sharp(file).raw().toBuffer({ resolveWithObject: true });
+  for (let x = 0; x < info.width; x += 1) {
+    for (let y = 0; y < info.height; y += 1) {
+      const index = (y * info.width + x) * info.channels;
+      const distance =
+        Math.abs((data[index] ?? 0) - background.r) +
+        Math.abs((data[index + 1] ?? 0) - background.g) +
+        Math.abs((data[index + 2] ?? 0) - background.b);
+      if (distance > 30) {
+        return x;
+      }
+    }
+  }
+  return -1;
+}
