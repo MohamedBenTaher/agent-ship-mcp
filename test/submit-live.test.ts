@@ -421,6 +421,110 @@ describe('live store submit', () => {
       /review\.demo_password\.paste/,
     );
   });
+
+  it('stops at submit.build_missing when Apple returns no VALID build', async () => {
+    const manifest = (await import('../src/db.js')).loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installAppleKey(home);
+    const apple = appleMock();
+    apple.builds = 'none';
+    const result = await runSubmit({
+      packetId,
+      stores: ['apple'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: apple.http,
+    });
+    assert.equal(result.results[0]?.status, 'needs_human');
+    assert.match(
+      result.results[0]?.manualSteps.map((step) => step.title).join(' ') ?? '',
+      /submit\.build_missing/,
+    );
+    assert.equal(apple.reviewPosts, 0);
+    assert.equal(
+      apple.bodies.some((body) => body.includes('reviewSubmissions')),
+      false,
+    );
+  });
+
+  it('does not create a second Apple version or review submission after success', async () => {
+    const manifest = (await import('../src/db.js')).loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installAppleKey(home);
+    const apple = appleMock();
+    const first = await runSubmit({
+      packetId,
+      stores: ['apple'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: apple.http,
+    });
+    assert.equal(first.results[0]?.status, 'submitted');
+    assert.equal(apple.versionPosts, 1);
+    assert.equal(apple.reviewPosts, 1);
+    const second = await runSubmit({
+      packetId,
+      stores: ['apple'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: apple.http,
+    });
+    assert.equal(second.results[0]?.status, 'submitted');
+    assert.equal(apple.versionPosts, 1);
+    assert.equal(apple.reviewPosts, 1);
+  });
+
+  it('deletes a reopened Play edit when the listing hash drifted', async () => {
+    const manifest = (await import('../src/db.js')).loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installPlayKey(home);
+    const play = playMock();
+    play.failImages = 1;
+    const failed = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      playVersionCode: 12,
+      http: play.http,
+    });
+    assert.equal(failed.results[0]?.status, 'failed_retryable');
+    assert.equal(play.editInserts, 1);
+    assert.equal(play.commits, 0);
+
+    play.failImages = 0;
+    play.editMissing = true;
+    play.listings = [{ language: 'fr-FR', title: 'Autre' }];
+    const drifted = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      playVersionCode: 12,
+      http: play.http,
+    });
+    assert.equal(drifted.results[0]?.status, 'needs_human');
+    assert.equal(drifted.results[0]?.manualSteps[0]?.title, 'submit.drift');
+    assert.ok(play.deletes >= 1);
+    assert.equal(play.commits, 0);
+  });
 });
 
 describe('Play release status', () => {
@@ -863,11 +967,13 @@ function playMock(): {
   http: HttpClient;
   calls: string[];
   images: Map<string, string[]>;
+  listings: unknown[];
   failImages: number;
   editInserts: number;
   commits: number;
   trackUpdates: number;
   deletes: number;
+  editMissing: boolean;
 } {
   const images = new Map<string, string[]>();
   const calls: string[] = [];
@@ -879,6 +985,8 @@ function playMock(): {
     trackUpdates: 0,
     deletes: 0,
     imagePosts: 0,
+    editMissing: false,
+    listings: [] as unknown[],
   };
   const http: HttpClient = async (request) => {
     const url = new URL(request.url);
@@ -894,6 +1002,9 @@ function playMock(): {
       return json(200, { id: `edit-${state.editInserts}`, expiryTimeSeconds: '999999999' });
     }
     if (request.method === 'GET' && /\/edits\/edit-\d+$/.test(pathname)) {
+      if (state.editMissing) {
+        return json(404, { error: { message: 'The edit has been deleted' } });
+      }
       return json(200, { id: pathname.split('/').pop(), expiryTimeSeconds: '999999999' });
     }
     if (request.method === 'DELETE' && /\/edits\/edit-\d+$/.test(pathname)) {
@@ -901,7 +1012,7 @@ function playMock(): {
       return json(200, {});
     }
     if (request.method === 'GET' && pathname.endsWith('/listings')) {
-      return json(200, { listings: [] });
+      return json(200, { listings: state.listings });
     }
     if (request.method === 'PUT' && /\/listings\/[^/]+$/.test(pathname)) {
       return json(200, {});
@@ -966,6 +1077,18 @@ function playMock(): {
     },
     get deletes() {
       return state.deletes;
+    },
+    get editMissing() {
+      return state.editMissing;
+    },
+    set editMissing(value: boolean) {
+      state.editMissing = value;
+    },
+    get listings() {
+      return state.listings;
+    },
+    set listings(value: unknown[]) {
+      state.listings = value;
     },
   };
 }
