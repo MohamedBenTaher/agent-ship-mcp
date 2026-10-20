@@ -60,6 +60,8 @@ export type DesignTokens = {
     family: string;
     files: Array<{ weight: number; path: string; sha256: string }>;
     bundledFallback: boolean;
+    /** Bundled family, or the project family it replaced when no font file resolved. */
+    substitution?: string;
   };
   logo?: { path: string; sha256: string };
   spacing: number;

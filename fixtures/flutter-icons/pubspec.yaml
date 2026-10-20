@@ -1,0 +1,18 @@
+name: icon_app
+description: A Flutter app whose launcher icon is declared in pubspec.
+version: 1.2.0+3
+environment:
+  sdk: ^3.5.0
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.1
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/brand/launcher.png
+  adaptive_icon_background: "#445566"
+  adaptive_icon_foreground: assets/brand/foreground.png
+flutter:
+  uses-material-design: true

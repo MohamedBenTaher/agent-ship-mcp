@@ -1,0 +1,7 @@
+{
+  "name": "inferred-icon",
+  "private": true,
+  "dependencies": {
+    "react-native": "0.76.0"
+  }
+}

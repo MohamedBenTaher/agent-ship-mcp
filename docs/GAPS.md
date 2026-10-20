@@ -17,8 +17,8 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 
 | Status | Rows |
 | --- | --- |
-| DONE | 8 |
-| PARTIAL | 14 |
+| DONE | 9 |
+| PARTIAL | 13 |
 | MISSING | 4 |
 | NEEDS_HUMAN_BY_DESIGN | 4 |
 | **Total** | **30** |
@@ -41,7 +41,7 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 | Detect a React Native app (Expo static config and native ids) and a Flutter app into one `Project` | SPEC "Project model", "React Native adapter", "Flutter adapter" | DONE | `src/project/read.ts:92-112`, `171-327`; `test/detect.test.ts:21-46` | The fixture path is covered. Edges are the next row. |
 | Ambiguous framework, and a dynamic Expo config that is not executed | SPEC "Shared detect rules", "React Native adapter" | DONE | `src/pipeline.ts:73-85`; `src/project/read.ts:210-228`; `test/detect.test.ts:49-62` | `app.config.ts` in the fixture is not evaluated. A repo that matches both frameworks returns `project.framework.ambiguous`. |
 | Monorepo discovery, symlink policy, `eas.json` app id, Expo locales, launcher icons | SPEC "Shared detect rules", both adapters | PARTIAL | Walk is `src/project/read.ts:41-78`. `statSync` at `read.ts:75` follows symlinks. `noteEas` at `read.ts:370-381` records the file and does not read `ascAppId`. `easSecretsIgnored` at `read.ts:383-390` returns true unconditionally. Locales are collected at `read.ts:417-437` from `agentship.project.json`, arb, lproj, and `values-*`. | No test for `apps/` or `packages/` depth 3. Spec says symlinks are not followed. `eas.json` `ascAppId` is not stored. `expo.locales` is not read. `flutter_launcher_icons`, mipmaps, and `AppIcon.appiconset` are not read. A bare React Native tree with no `app.json` is untested. iOS purpose keys are a short package-name list (`read.ts:536-567`), not a scan of the app. |
-| Design-token inheritance from static files | SPEC "Design-system inheritance" | PARTIAL | Override beats `colors.xml`: `test/tokens.test.ts:20-27`. Flutter `ColorScheme` literals: `tokens.test.ts:29-35`. Extractor: `src/design/tokens.ts:46-187`. Functions in Tailwind or `ThemeData` are skipped (`tokens.ts:152-170`). | Asset catalogs, Expo icon and splash color, and `pubspec.yaml` flutter icons are not read. A bundled font forces `source: "inferred"` even when colors were extracted (`tokens.ts:93`). Dominant-icon inference (`tokens.ts:73-77`) has no test. |
+| Design-token inheritance from static files | SPEC "Design-system inheritance" | DONE | `agentship.tokens.json` wins field by field. Expo splash, `colors.xml`, asset-catalog literals, literal Tailwind, and Flutter `ColorScheme` colors are read. Function-only theme files are ignored. A bundled font keeps `source: "extracted"` and records `font.substitution`. Dominant-icon inference and `flutter_launcher_icons` paths: `test/tokens.test.ts`. No test imports or evaluates a fixture. | — |
 | User-imported background | SPEC "Design-system inheritance" | DONE | Hash recorded: `test/tokens.test.ts`. Pixels survive flatten and change the output hash: `test/render.test.ts`. The override is resized with sharp and composited under the caption, capture, and logo, then flattened. | — |
 | Screenshot studio: iPhone, Play phone, feature graphic, Play icon | SPEC "Screenshot and cover generation" | DONE | Sizes, alpha, two-run bytes, and golden hashes: `test/render.test.ts`, `test/goldens/screenshot-studio.json`. iPad `2064×2752` from `fixtures/rn-ipad`. Phone-only fixture emits no `apple.ipad`. Caption denylist and the center-80% feature-graphic inset are asserted there. Play phone sets under the snapshot target of 4 warn as `asset.play_phone.below_target`. Icon is still copied, not recomposed. No device frames. | — |
 | Metadata drafts from project text | SPEC "Metadata pack", "Draft grounding" | PARTIAL | Name, title, keywords: `test/pipeline.test.ts:91-100`. Builder: `src/metadata/build.ts:6-71`. Keyword bytes and the `Freezer` denylist: `test/preflight.test.ts:65-71`. | Promotional text, what's new, and review notes are not drafted. The same paragraph is copied onto every requested locale. `runPreflight` accepts `locales` and does not use them (`src/pipeline.ts:107-121`). An empty draft list does not raise `metadata.copy.ungrounded` (`src/preflight/run.ts:400-402` returns immediately when drafts are missing). Review contact is not a required-field blocker. |
@@ -161,6 +161,8 @@ Depends on: none.
 Scope: Read Expo icon and splash color, `flutter_launcher_icons` paths, and literal colors in asset catalogs and `colors.xml` without executing the app. Keep `source` as `extracted` when colors came from those files and only the font fell back; record the font substitution separately. Test dominant-icon inference when no color source exists.
 
 Acceptance: `agentship.tokens.json` still wins field by field. A function-only theme file is ignored. No test imports or evaluates the fixture.
+
+Status: DONE. `test/tokens.test.ts`. Default fixture pixels did not change, so the item 8 goldens still match.
 
 Depends on: none. Screenshot goldens in 8 should be updated in the same PR if the default fixture pixels change.
 
