@@ -202,7 +202,7 @@ export function createServer(): McpServer {
     'seal_packet',
     {
       description:
-        'Write a versioned submission packet and copy sheet. Set confirmCopy and confirmPrivacy only after the user has agreed to the exact draft. A packet with blockers is saved as a draft and is not submittable. Set privacyAnswersEntered only after the human has entered the Apple nutrition label. That records an attestation and does not write the label.',
+        'Write a versioned submission packet and copy sheet. Set confirmCopy and confirmPrivacy only after the user has agreed to the exact draft. A packet with blockers is saved as a draft and is not submittable. Set privacyAnswersEntered only after the human has entered the Apple nutrition label. That records an attestation and does not write the label. policyAnswers for age rating, Play content rating, agreements, export compliance, and category are stored on the packet and are not posted. Category stays unsent until confirmed.',
       inputSchema: z.object({
         projectRoot: z.string(),
         stores: z.array(store),
@@ -222,6 +222,21 @@ export function createServer(): McpServer {
         acknowledgeWarningIds: z.array(z.string()).optional(),
         confirmedLocales: z.array(z.string()).optional(),
         privacyAnswersEntered: z.boolean().optional(),
+        policyAnswers: z
+          .object({
+            ageRating: z.record(z.string(), z.string()).optional(),
+            contentRating: z.record(z.string(), z.string()).optional(),
+            agreements: z.record(z.string(), z.string()).optional(),
+            exportCompliance: z.record(z.string(), z.string()).optional(),
+            category: z
+              .object({
+                apple: z.string().optional(),
+                google: z.string().optional(),
+                confirmed: z.boolean().optional(),
+              })
+              .optional(),
+          })
+          .optional(),
         parentPacketId: z.string().optional(),
       }),
     },

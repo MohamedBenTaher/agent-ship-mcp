@@ -162,6 +162,32 @@ export type PacketReview = ReviewContact & {
   demoUsername?: string;
 };
 
+/** Questionnaire answers the consoles still own. Stored on the packet and not posted. */
+export type PolicyAnswers = {
+  ageRating?: Record<string, string>;
+  contentRating?: Record<string, string>;
+  agreements?: Record<string, string>;
+  exportCompliance?: Record<string, string>;
+  category?: {
+    apple?: string;
+    google?: string;
+    confirmed?: boolean;
+  };
+};
+
+export type ConsoleChecklistId =
+  | 'policy.age_rating'
+  | 'policy.content_rating'
+  | 'policy.agreements'
+  | 'policy.export_compliance'
+  | 'policy.category';
+
+export type ConsoleChecklistItem = {
+  id: ConsoleChecklistId;
+  store: 'apple' | 'google' | 'both';
+  detail: string;
+};
+
 export type PacketManifest = {
   id: string;
   schemaVersion: 'agentship.packet.v1';
@@ -178,6 +204,8 @@ export type PacketManifest = {
   metadata: Record<string, Record<string, Record<string, string>>>;
   assets: Asset[];
   review?: PacketReview;
+  policyAnswers?: PolicyAnswers;
+  consoleChecklist: ConsoleChecklistItem[];
   privacy: {
     practices: DataPractice[];
     appleSheet: Record<string, unknown>;

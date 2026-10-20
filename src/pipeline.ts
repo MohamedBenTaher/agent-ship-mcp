@@ -19,6 +19,7 @@ import {
   type InternalStatus,
   type MetadataDraft,
   type PacketManifest,
+  type PolicyAnswers,
   type Project,
   type Store,
   sha256,
@@ -28,6 +29,7 @@ import { LaunchKitRefusal, type LaunchKitResult, writeLaunchKit } from './launch
 import { buildMetadata } from './metadata/build.js';
 import { launchKitAllowed, mapStoreState } from './monitor/machine.js';
 import { sealPacket } from './packet/seal.js';
+import { checklistStepsFor } from './policy/checklist.js';
 import { preflight } from './preflight/run.js';
 import { projectPrivacy } from './privacy/project.js';
 import { discover, missingIdentity, projectKey, readProject } from './project/read.js';
@@ -209,6 +211,7 @@ export async function runSeal(input: {
   acknowledgeWarningIds?: string[];
   confirmedLocales?: string[];
   privacyAnswersEntered?: boolean;
+  policyAnswers?: PolicyAnswers;
   parentPacketId?: string;
 }): Promise<{ packetId?: string; dir?: string; manifest?: PacketManifest; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
@@ -233,6 +236,7 @@ export async function runSeal(input: {
     acknowledgeWarningIds: input.acknowledgeWarningIds,
     confirmedLocales: input.confirmedLocales,
     privacyAnswersEntered: input.privacyAnswersEntered,
+    policyAnswers: input.policyAnswers,
     parent,
   });
   savePacket(key, sealed.manifest);
@@ -559,6 +563,7 @@ function manualStepsFor(
         'Upload at least one app bundle in Play Console before the edits API will accept changes.',
     });
   }
+  steps.push(...checklistStepsFor(manifest.consoleChecklist, store));
   return steps;
 }
 

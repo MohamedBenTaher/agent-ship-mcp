@@ -88,7 +88,7 @@ These stay `needs_human` because the public write was not verified, or the packe
 - Apple privacy nutrition labels (`privacy.answers.checklist`). The snapshot row `apple_privacy_write_api` is still unverified. The packet sheet is the checklist. A later seal with `privacyAnswersEntered` records `privacy.appleAttestation` after the human enters the label. That record is an attestation: submit still does not write the label, and the checklist says the tool did not read it back. The review page names the step before approval.
 - Play Data safety when the packet CSV is the local projection. The write API exists (`POST .../dataSafety` with `{ safetyLabels }`) and accepts a Play Console export, which this packet does not produce unless marked importable.
 - Creating the App Store app record, and the first Play app plus its first bundle.
-- Agreements and export compliance. They are surfaced only when an API error names them.
+- Age rating, Play content rating, agreements, and export compliance. They are checklist steps on the packet and on the review page (`policy.age_rating`, `policy.content_rating`, `policy.agreements`, `policy.export_compliance`). Answers passed to `seal_packet` are stored and are not posted. Category (`policy.category`) stays unsent until the user confirms it, and a confirmed category is still not posted.
 - The review demo password. The username is posted on the review detail. The password in the packet is `[redacted]` and is not posted. The review page and the submit result say to paste it in App Store Connect.
 - A missing processed Apple build, a locked Apple version, Play drift, and Play changes already in review.
 

@@ -12,12 +12,14 @@ import {
   type MetadataDraft,
   type PacketManifest,
   type PacketReview,
+  type PolicyAnswers,
   type Project,
   type ReviewContact,
   type Store,
   sha256,
 } from '../domain.js';
 import { packetDir } from '../home.js';
+import { buildConsoleChecklist, cleanPolicyAnswers } from '../policy/checklist.js';
 import { preflight } from '../preflight/run.js';
 import { projectPrivacy } from '../privacy/project.js';
 import { loadSnapshot } from '../snapshot.js';
@@ -40,6 +42,7 @@ export type SealInput = {
   confirmedLocales?: string[];
   /** True only after the human has entered the Apple nutrition label in App Store Connect. */
   privacyAnswersEntered?: boolean;
+  policyAnswers?: PolicyAnswers;
   parent?: PacketManifest;
   practices?: DataPractice[];
 };
@@ -75,6 +78,7 @@ export async function sealPacket(input: SealInput): Promise<{
   });
   findings.push(...checked.findings);
   findings.push(...reviewContactFindings(input.stores, input.reviewContact));
+  const policyAnswers = cleanPolicyAnswers(input.policyAnswers ?? input.parent?.policyAnswers);
   const snapshot = loadSnapshot();
   const version = packageVersion();
   const renderer = rendererVersions();
@@ -101,6 +105,8 @@ export async function sealPacket(input: SealInput): Promise<{
     metadata,
     assets: relativeAssets,
     review: packetReview(input.reviewContact, input.demoAccount?.username),
+    ...(policyAnswers ? { policyAnswers } : {}),
+    consoleChecklist: buildConsoleChecklist(input.stores, policyAnswers),
     privacy: privacyBlock(input, privacy),
     preflight: [],
     acknowledgedWarningIds: input.acknowledgeWarningIds ?? [],
@@ -305,6 +311,13 @@ function copySheet(manifest: PacketManifest, reviewContact: SealInput['reviewCon
       `- ${reviewContact.name} <${reviewContact.email}> ${reviewContact.phone}`,
       '',
     );
+  }
+  if (manifest.consoleChecklist.length > 0) {
+    lines.push('## Console checklist', '');
+    for (const item of manifest.consoleChecklist) {
+      lines.push(`- ${item.id}: ${item.detail}`);
+    }
+    lines.push('');
   }
   if (manifest.privacy.appleAttestation?.entered) {
     lines.push(

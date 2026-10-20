@@ -128,6 +128,8 @@ A live `submit` records each finished store call in `executed` (`store`, `operat
 
 When Apple is targeted, `seal_packet` requires a review contact name, email, and phone. Live submit writes those, plus notes and the demo username, to the App Store review detail. The demo password is stored as `[redacted]` and is not sent. The review page tells you to paste it in App Store Connect.
 
+Age rating, Play content rating, agreements, export compliance, and category are checklist steps on the packet and on the review page. Pass `policyAnswers` to store them. The tool does not post those forms. Category stays unsent until you confirm it, and a confirmed category is still not posted.
+
 Optional `submit` fields for a live call: `buildId` (an already-uploaded App Store build), `playVersionCode`, `playTrack` (defaults to `production` when a version code is set), and `playBundlePath` (an `.aab` you already built). The tool does not compile one.
 
 Launch Kit writes a local folder from a sealed packet: status, before/after images, a preview GIF, and a post draft. It does not contact a store and it does not post. A draft packet is refused. See [the spec](docs/SPEC.md) and the gate note in [v1 status](docs/V1_STATUS.md).

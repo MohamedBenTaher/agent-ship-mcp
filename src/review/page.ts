@@ -12,6 +12,7 @@ import {
   type Store,
 } from '../domain.js';
 import { packetDir } from '../home.js';
+import { checklistStepsFor } from '../policy/checklist.js';
 import { playCsvIsImportable } from '../privacy/project.js';
 import { loadSnapshot } from '../snapshot.js';
 import { packetContentHash } from './decision.js';
@@ -559,6 +560,14 @@ function humanSteps(manifest: PacketManifest): Array<{ title: string; detail: st
       title: item.id,
       detail: `${item.message} ${item.fix}`,
     });
+  }
+  for (const item of checklistStepsFor(manifest.consoleChecklist, 'apple')) {
+    steps.push(item);
+  }
+  for (const item of checklistStepsFor(manifest.consoleChecklist, 'google')) {
+    if (!steps.some((step) => step.title === item.title)) {
+      steps.push(item);
+    }
   }
   if (
     manifest.stores.includes('apple') &&
