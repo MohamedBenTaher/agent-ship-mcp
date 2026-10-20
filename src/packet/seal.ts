@@ -37,6 +37,7 @@ export type SealInput = {
   reviewContact?: ReviewContact;
   demoAccount?: { username: string; password: string };
   acknowledgeWarningIds?: string[];
+  confirmedLocales?: string[];
   parent?: PacketManifest;
   practices?: DataPractice[];
 };
@@ -67,6 +68,7 @@ export async function sealPacket(input: SealInput): Promise<{
     assets: input.assets,
     requiresLogin: input.requiresLogin,
     demoAccount: input.demoAccount,
+    confirmedLocales: input.confirmedLocales,
     acknowledgedWarningIds: input.acknowledgeWarningIds,
   });
   findings.push(...checked.findings);
@@ -110,7 +112,12 @@ export async function sealPacket(input: SealInput): Promise<{
     submittable: false,
     stage: 'draft',
   };
-  const submittable = input.confirmCopy && input.confirmPrivacy && blockers(findings).length === 0;
+  const unconfirmedLocale = findings.some((item) => item.id === 'locale.draft_translation');
+  const submittable =
+    input.confirmCopy &&
+    input.confirmPrivacy &&
+    blockers(findings).length === 0 &&
+    !unconfirmedLocale;
   manifestWithoutHash.submittable = submittable;
   manifestWithoutHash.stage = submittable ? 'sealed' : 'draft';
   manifestWithoutHash.preflight = findings;

@@ -10,6 +10,7 @@ import {
   type Project,
   type Store,
 } from '../domain.js';
+import { localeSupport } from '../locales.js';
 import { fieldTooLong, policyHits, titleHasEmoji } from '../metadata/limits.js';
 import { referencedIosUsageKeys } from '../project/read.js';
 import { loadSnapshot, pair } from '../snapshot.js';
@@ -22,6 +23,7 @@ export type PreflightInput = {
   assets?: Asset[];
   requiresLogin?: boolean;
   demoAccount?: { username: string; password: string };
+  confirmedLocales?: string[];
   acknowledgedWarningIds?: string[];
 };
 
@@ -37,6 +39,7 @@ export async function preflight(
   findings.push(...ipadFindings(input.project, input.stores));
   findings.push(...assetFindings(input));
   findings.push(...metadataFindings(input));
+  findings.push(...localeFindings(input));
   if (input.stores.includes('apple')) {
     findings.push(
       finding({
@@ -62,7 +65,12 @@ export async function preflight(
     );
   }
   const ack = new Set(input.acknowledgedWarningIds ?? []);
-  const visible = findings.filter((item) => item.severity === 'blocker' || !ack.has(item.id));
+  const visible = findings.filter((item) => {
+    if (item.severity === 'blocker' || item.id === 'locale.draft_translation') {
+      return true;
+    }
+    return !ack.has(item.id);
+  });
   const relevant = visible.filter((item) => applies(item, input.stores));
   return { ok: blockers(relevant).length === 0, findings: relevant };
 }
@@ -396,6 +404,56 @@ function missingCapture(store: 'apple' | 'google', slot: string): Finding {
     message: `No rendered capture for ${slot}.`,
     fix: 'Run render_screenshots with at least the store minimum number of captures.',
   });
+}
+
+function localeFindings(input: PreflightInput): Finding[] {
+  const tags = new Set<string>(input.locales ?? []);
+  for (const draft of input.drafts ?? []) {
+    if (input.stores.includes(draft.store)) {
+      tags.add(draft.locale);
+    }
+  }
+  const projectLocales = new Set(input.project.locales);
+  const confirmed = new Set(input.confirmedLocales ?? []);
+  const findings: Finding[] = [];
+  for (const tag of tags) {
+    if (!projectLocales.has(tag) && !confirmed.has(tag)) {
+      findings.push(
+        finding({
+          id: 'locale.draft_translation',
+          severity: 'warning',
+          store: 'project',
+          stage: 'metadata',
+          field: tag,
+          message: `${tag} is not a locale the project already contains. The draft is unconfirmed.`,
+          fix: `Pass confirmedLocales including ${tag} after a person confirms that translation.`,
+        }),
+      );
+    }
+    for (const store of input.stores) {
+      const support = localeSupport(store, tag);
+      if (support === 'listed') {
+        continue;
+      }
+      const unverified = support === 'unverified';
+      findings.push(
+        finding({
+          id: 'metadata.locale.unsupported',
+          severity: unverified ? 'warning' : 'blocker',
+          store,
+          stage: 'metadata',
+          field: tag,
+          message: unverified
+            ? `${tag} is only on an unverified ${store} locale row in the snapshot.`
+            : `${tag} is not in the verified ${store} locale list.`,
+          fix: unverified
+            ? 'Re-read that store locale list before treating the tag as supported.'
+            : 'Use a locale tag from the verified list for that store.',
+        }),
+      );
+    }
+  }
+  return findings;
 }
 
 function metadataFindings(input: PreflightInput): Finding[] {

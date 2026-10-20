@@ -117,6 +117,8 @@ export type Asset = {
   format: 'png' | 'jpeg';
   hasAlpha: boolean;
   captureIds: string[];
+  /** Set when the user confirmed this asset reuses another locale's caption. */
+  captionSharedFrom?: string;
 };
 
 export type MetadataDraft = {

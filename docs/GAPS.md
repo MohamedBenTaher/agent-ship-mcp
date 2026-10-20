@@ -17,9 +17,9 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 
 | Status | Rows |
 | --- | --- |
-| DONE | 7 |
+| DONE | 8 |
 | PARTIAL | 16 |
-| MISSING | 3 |
+| MISSING | 2 |
 | NEEDS_HUMAN_BY_DESIGN | 4 |
 | **Total** | **30** |
 
@@ -45,7 +45,7 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 | User-imported background | SPEC "Design-system inheritance" | PARTIAL | Hash recorded: `test/tokens.test.ts:37-44`; `src/design/tokens.ts:89-107`. | The renderer always labels the file `image/png` (`src/render/render.ts:208-210`) and then flattens onto `color.background` (`render.ts:233-236`). No test checks that the override is the pixels in the output. The frame padding ignores the layout box (`render.ts:331`). |
 | Screenshot studio: iPhone, Play phone, feature graphic, Play icon | SPEC "Screenshot and cover generation" | PARTIAL | Sizes and no alpha: `test/pipeline.test.ts:76-89`. Flutter icon alpha kept: `pipeline.test.ts:232-237`. Slots chosen in `src/render/render.ts:40-58`. Icon is copied, not recomposed (`render.ts:338-377`). No device frames. | No golden hash and no two-run byte compare (acceptance 3). iPad (`2064×2752`) is implemented when `supportsIpad === true` and is untested; the RN fixture sets iPad to false. Captions are not run through the denylist. The center-80% feature-graphic box is computed (`src/render/layout.ts:23-30`) and the SVG uses a fixed `padding: 48`. Play "aim for 4" is not a finding when fewer than four captures exist. |
 | Metadata drafts from project text | SPEC "Metadata pack", "Draft grounding" | PARTIAL | Name, title, keywords: `test/pipeline.test.ts:91-100`. Builder: `src/metadata/build.ts:6-71`. Keyword bytes and the `Freezer` denylist: `test/preflight.test.ts:65-71`. | Promotional text and review notes are not drafted. The same paragraph is copied onto every requested locale. What's new is omitted unless `build_metadata` is given a changelog. An empty draft list stays a draft with `metadata.copy.ungrounded`. Review contact is a seal blocker when Apple is targeted. |
-| Locale rules: project locales, machine drafts, store enums, shared captions | SPEC "Locales" | MISSING | `locale.draft_translation` is only a rule id at `src/preflight/rules.ts:67`. `locale.defaulted` is raised when no locale files exist (`src/project/read.ts:125-135`). | `metadata.locale.unsupported` does not exist. A user-named locale is not marked unconfirmed and can be sealed. `captionSharedFrom` is not on the packet. An `en-US` render can be the only asset for another locale if the caller passes that locale on the capture. |
+| Locale rules: project locales, machine drafts, store enums, shared captions | SPEC "Locales" | DONE | `locale.draft_translation` blocks seal until `confirmedLocales`. `metadata.locale.unsupported` reads `store_locales` in `snapshot.yaml`. `captionSharedFrom` is recorded on the asset. `test/locales.test.ts`. | A tag on an unverified snapshot row warns and does not block. |
 | Store-difference engine (privacy projection) | SPEC "Store-difference engine"; STORE_DIFFERENCES "Privacy" | PARTIAL | Crosswalk both ways, unverified warning, unmapped and incomplete blockers, email can seal: `test/privacy.test.ts`. Projection: `src/privacy/project.ts:18-84`. Coverage: `src/privacy/map.ts:24-68`. | `privacy.purpose.unmapped` is implemented (`project.ts:27-39`) and untested. There is no on-device-only flag. Asset slots, metadata fields, and review steps are branches in render and submit, not rows the engine projects. Verified types without a sample question id (email has no `question_id`, `snapshot.yaml` email row) produce a CSV that is not `# importable: yes` (`privacy.test.ts:164-165`). |
 | Rejection-risk linter | SPEC "Preflight" | PARTIAL | Missing privacy URL, support URL, empty purpose, missing splash, bad Play icon, and a clean prepared fixture: `test/preflight.test.ts:27-62`. Unverified rows cannot be blockers: `src/preflight/rules.ts:71-104` and `preflight.test.ts:23-24`. Screenshot-class conflict is a warning (`preflight/run.ts:39-50`). Blockers are not removed by `acknowledgeWarningIds` (`preflight/run.ts:63-66`). | No test asserts title-claim, Play-title emoji, demo-account, upscale, iPad-unknown, or "acknowledging a blocker does nothing". Captions are not linted. `locale.draft_translation` is never emitted. |
 | Versioned packets | SPEC "Versioned packets" | PARTIAL | Same inputs, same id: `test/pipeline.test.ts:131-146`. Manifest omits the fixture root and the eas password (`pipeline.test.ts:124-126`). Hash drops `id` and `createdAt`: `src/domain.ts:201-203`. Child `parentId` is set on rescue (`src/packet/seal.ts:80-81`). | Demo password is stored as the string `[redacted]` (`seal.ts:128-132`), not encrypted. Font-file hashes are not in the hashed project (`seal.ts:165-174`). `tokensHash` is colors plus family name (`seal.ts:89-91`). The `projects` table is created and never written; work lives in `work_items` (`src/db.ts`). There is no `secrets` table. |
@@ -111,6 +111,8 @@ Acceptance: Seal with `confirmCopy: true` and no `build_metadata` call is a draf
 Depends on: none. Lands cleanly before or after 1.
 
 ### 3. Gate locales
+
+Status: DONE
 
 Scope: A locale the project does not already contain is `locale.draft_translation` and cannot be sealed until that locale is confirmed. A tag absent from a verified store locale list in the snapshot is `metadata.locale.unsupported` for that store. Unverified locale rows warn. Screenshot captions for locale B are not the locale A render unless `captionSharedFrom` is set on the asset.
 

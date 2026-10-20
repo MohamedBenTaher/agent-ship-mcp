@@ -423,6 +423,9 @@ function assetFigure(asset: Asset, packetDirectory: string): string {
     `<figcaption>`,
     `<div>${escapeHtml(slotLabel(asset.slot))} · ${escapeHtml(asset.locale)}</div>`,
     `<div class="meta">${asset.width}×${asset.height} · ${escapeHtml(asset.format)} · ${alpha}</div>`,
+    asset.captionSharedFrom
+      ? `<div class="meta">Caption shared from ${escapeHtml(asset.captionSharedFrom)}</div>`
+      : '',
     `<div class="meta">sha256 ${escapeHtml(asset.sha256)}</div>`,
     relative ? `<div class="meta">${escapeHtml(relative)}</div>` : '',
     `</figcaption>`,
@@ -518,6 +521,14 @@ function renderHumanSteps(manifest: PacketManifest): string {
 
 function humanSteps(manifest: PacketManifest): Array<{ title: string; detail: string }> {
   const steps: Array<{ title: string; detail: string }> = [];
+  for (const item of manifest.preflight.filter(
+    (entry) => entry.id === 'locale.draft_translation',
+  )) {
+    steps.push({
+      title: item.id,
+      detail: `${item.message} ${item.fix}`,
+    });
+  }
   if (
     manifest.stores.includes('apple') &&
     (manifest.requiresLogin || manifest.review?.demoUsername)

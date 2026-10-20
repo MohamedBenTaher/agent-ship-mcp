@@ -117,7 +117,7 @@ npm run e2e
 1. **Detect** the project and normalize it to one internal model, whether the app is React Native or Flutter.
 2. **Preflight** and block a submittable packet on store-breaking gaps.
 3. **Screenshot studio** renders the snapshot sizes from the app's own colors, type, logo, and captures.
-4. **Metadata pack** drafts the fields the packet can carry, and writes a copy sheet for the fields the APIs do not accept yet. Sealing without that draft stays a draft. Apple what's new is included only when `build_metadata` receives a changelog.
+4. **Metadata pack** drafts the fields the packet can carry, and writes a copy sheet for the fields the APIs do not accept yet. Sealing without that draft stays a draft. Apple what's new is included only when `build_metadata` receives a changelog. A locale the project does not already contain cannot be sealed until `confirmedLocales` names it. Store locale tags come from `snapshot.yaml`.
 5. **Review** the packet on a local HTML page, then record an approval for that exact content hash.
 6. **Submit** the sealed packet. The default is a dry-run. A live call runs only when `dryRun` is false, `confirmSubmit` is true, the recorded approval matches the current packet hash, and that store's credentials are present.
 7. **Monitor** local, mocked, or polled status, then translate a rejection into a change list.

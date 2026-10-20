@@ -106,7 +106,14 @@ export function createServer(): McpServer {
       inputSchema: z.object({
         projectRoot: z.string(),
         stores: z.array(store),
-        captures: z.array(z.object({ id: z.string(), path: z.string(), locale: z.string() })),
+        captures: z.array(
+          z.object({
+            id: z.string(),
+            path: z.string(),
+            locale: z.string(),
+            captionSharedFrom: z.string().optional(),
+          }),
+        ),
         captions: z.array(
           z.object({
             locale: z.string(),
@@ -213,6 +220,7 @@ export function createServer(): McpServer {
           .optional(),
         demoAccount: z.object({ username: z.string(), password: z.string() }).optional(),
         acknowledgeWarningIds: z.array(z.string()).optional(),
+        confirmedLocales: z.array(z.string()).optional(),
         parentPacketId: z.string().optional(),
       }),
     },

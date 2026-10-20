@@ -121,6 +121,7 @@ export async function runPreflight(input: {
   return preflight({
     project,
     stores: input.stores,
+    locales: input.locales,
     drafts,
     assets,
   });
@@ -206,6 +207,7 @@ export async function runSeal(input: {
   reviewContact?: { name: string; email: string; phone: string; notes?: string };
   demoAccount?: { username: string; password: string };
   acknowledgeWarningIds?: string[];
+  confirmedLocales?: string[];
   parentPacketId?: string;
 }): Promise<{ packetId?: string; dir?: string; manifest?: PacketManifest; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
@@ -228,6 +230,7 @@ export async function runSeal(input: {
     reviewContact: input.reviewContact,
     demoAccount: input.demoAccount,
     acknowledgeWarningIds: input.acknowledgeWarningIds,
+    confirmedLocales: input.confirmedLocales,
     parent,
   });
   savePacket(key, sealed.manifest);
@@ -486,6 +489,7 @@ export async function runRescue(input: {
     confirmCopy: true,
     confirmPrivacy: true,
     requiresLogin: loaded.manifest.requiresLogin,
+    confirmedLocales: loaded.manifest.locales.filter((locale) => !project.locales.includes(locale)),
     reviewContact: loaded.manifest.review,
     demoAccount: loaded.manifest.review?.demoUsername
       ? { username: loaded.manifest.review.demoUsername, password: '[redacted]' }

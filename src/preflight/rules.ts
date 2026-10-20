@@ -64,6 +64,7 @@ export const PREFLIGHT_RULES: PreflightRule[] = [
   { id: 'metadata.play_short.format', severity: 'warning', evidence: 'verified' },
   { id: 'privacy.permission.undeclared', severity: 'warning', evidence: 'spec' },
   { id: 'asset.capture.upscale', severity: 'warning', evidence: 'spec' },
+  { id: 'metadata.locale.unsupported', severity: 'blocker', evidence: 'verified' },
   { id: 'locale.draft_translation', severity: 'warning', evidence: 'spec' },
   { id: 'locale.defaulted', severity: 'warning', evidence: 'spec' },
 ];

@@ -23,7 +23,12 @@ type SatoriNode = {
   props: Record<string, unknown>;
 };
 
-export type CaptureInput = { id: string; path: string; locale: string };
+export type CaptureInput = {
+  id: string;
+  path: string;
+  locale: string;
+  captionSharedFrom?: string;
+};
 export type CaptionInput = { locale: string; captureId: string; headline: string; subhead: string };
 
 export async function renderScreenshots(input: {
@@ -57,10 +62,11 @@ export async function renderScreenshots(input: {
     });
   }
   for (const capture of input.captures) {
+    const captionLocale = capture.captionSharedFrom ?? capture.locale;
     const caption = input.captions.find(
-      (item) => item.captureId === capture.id && item.locale === capture.locale,
+      (item) => item.captureId === capture.id && item.locale === captionLocale,
     );
-    if (!caption) {
+    if (!caption || (caption.locale !== capture.locale && !capture.captionSharedFrom)) {
       findings.push(
         finding({
           id: 'asset.capture.missing',
@@ -68,8 +74,8 @@ export async function renderScreenshots(input: {
           store: 'both',
           stage: 'assets',
           field: capture.id,
-          message: `Capture ${capture.id} has no caption for ${capture.locale}.`,
-          fix: 'Pass a headline and subhead for that capture and locale.',
+          message: `Capture ${capture.id} has no caption for ${capture.locale}. An ${captionLocale} caption is not reused unless captionSharedFrom is set.`,
+          fix: 'Pass a headline and subhead for that locale, or set captionSharedFrom to confirm the share.',
         }),
       );
       continue;
@@ -99,6 +105,9 @@ export async function renderScreenshots(input: {
         format: 'png',
         hasAlpha: rendered.hasAlpha,
         captureIds: [capture.id],
+        ...(capture.captionSharedFrom && capture.captionSharedFrom !== capture.locale
+          ? { captionSharedFrom: capture.captionSharedFrom }
+          : {}),
       });
     }
   }
