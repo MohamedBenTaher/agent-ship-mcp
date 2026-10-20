@@ -57,15 +57,45 @@ export class StoreCallError extends Error {
   readonly operation: string;
   readonly status: number;
   readonly body: string;
+  readonly retryAfterMs?: number;
 
-  constructor(store: Store, operation: string, status: number, body: string) {
+  constructor(
+    store: Store,
+    operation: string,
+    status: number,
+    body: string,
+    retryAfterMs?: number,
+  ) {
     super(`${store} ${operation} failed with HTTP ${status}`);
     this.name = 'StoreCallError';
     this.store = store;
     this.operation = operation;
     this.status = status;
     this.body = body;
+    if (retryAfterMs !== undefined) {
+      this.retryAfterMs = retryAfterMs;
+    }
   }
+}
+
+/** `Retry-After` as delta-seconds or an HTTP-date. */
+export function retryAfterMs(
+  headers: Record<string, string>,
+  now = Date.now(),
+): number | undefined {
+  const value = headers['retry-after'] ?? headers['Retry-After'];
+  if (!value) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    return Math.round(Number(trimmed) * 1000);
+  }
+  const when = Date.parse(trimmed);
+  if (Number.isFinite(when)) {
+    return Math.max(0, when - now);
+  }
+  return undefined;
 }
 
 export class SubmitDriftError extends Error {
@@ -153,7 +183,8 @@ export async function sendJson(
   }
   const text = redactSecrets(response.body, secrets);
   if (response.status < 200 || response.status >= 300) {
-    throw new StoreCallError(store, operation, response.status, text);
+    const retryAfter = response.status === 429 ? retryAfterMs(response.headers) : undefined;
+    throw new StoreCallError(store, operation, response.status, text, retryAfter);
   }
   try {
     return { status: response.status, body: readJson(response.body), text };

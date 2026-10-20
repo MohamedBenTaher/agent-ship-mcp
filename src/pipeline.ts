@@ -32,6 +32,7 @@ import { LaunchKitRefusal, type LaunchKitResult, writeLaunchKit } from './launch
 import { buildMetadata } from './metadata/build.js';
 import { launchKitAllowed } from './monitor/machine.js';
 import { mockInternal, mockRaw } from './monitor/mock.js';
+import { type Clock, isConfirmTerminal, runMonitorLoop } from './monitor/wait.js';
 import { sealPacket } from './packet/seal.js';
 import { checklistStepsFor } from './policy/checklist.js';
 import { preflight } from './preflight/run.js';
@@ -372,50 +373,77 @@ export async function runSubmit(input: {
   return { results };
 }
 
+type MonitorState = {
+  store: Store;
+  internal: InternalStatus;
+  raw: string;
+  changed: boolean;
+  terminal: boolean;
+  credentialsNeeded: boolean;
+  launchKit: boolean;
+};
+
 export async function runMonitor(
   packetId: string,
-  options?: { http?: HttpClient },
-): Promise<{
-  states: Array<{
-    store: Store;
-    internal: InternalStatus;
-    raw: string;
-    changed: boolean;
-    terminal: boolean;
-    credentialsNeeded: boolean;
-    launchKit: boolean;
-  }>;
-}> {
+  options?: { http?: HttpClient; waitMs?: number; clock?: Clock; random?: () => number },
+): Promise<{ states: MonitorState[] }> {
   const loaded = loadPacket(packetId);
   if (!loaded) {
     throw new Error(`No packet ${packetId}`);
   }
-  const states = [];
-  for (const store of loaded.manifest.stores) {
+  const prior = latestStatuses(packetId);
+  const alreadyTerminal = loaded.manifest.stores.every((store) => {
+    const row = prior.find((item) => item.store === store);
+    return row ? isConfirmTerminal(row.internal) : false;
+  });
+  const snapshot = await runMonitorLoop({
+    waitMs: options?.waitMs,
+    alreadyTerminal,
+    clock: options?.clock,
+    random: options?.random,
+    poll: () => pollPacket(loaded.manifest, options),
+  });
+  return { states: snapshot.states };
+}
+
+async function pollPacket(
+  manifest: PacketManifest,
+  options?: { http?: HttpClient; clock?: Clock },
+): Promise<{ states: MonitorState[]; retryAfterMs?: number }> {
+  const states: MonitorState[] = [];
+  let retryAfterMs: number | undefined;
+  for (const store of manifest.stores) {
     const script = process.env.AGENTSHIP_MOCK_STATES;
     const credentialsNeeded = store === 'apple' ? !appleCredsFromEnv() : !playCredsFromEnv();
     let raw = 'local';
     let source: 'mock' | 'local' | 'store' = 'local';
     let internal: InternalStatus = credentialsNeeded ? 'needs_human' : 'unknown';
     if (script) {
-      const index = statusCount(packetId, store);
+      const index = statusCount(manifest.id, store);
       raw = mockRaw(script, store, index);
       source = 'mock';
       internal = mockInternal(store, raw);
-    } else if (!credentialsNeeded && listSubmitSteps(packetId, store).length > 0) {
+    } else if (!credentialsNeeded && listSubmitSteps(manifest.id, store).length > 0) {
       const polled = await pollLiveStore({
-        manifest: loaded.manifest,
+        manifest,
         store,
         http: options?.http ?? fetchHttpClient(),
+        clock: options?.clock,
       });
       if (polled) {
         raw = polled.raw;
         internal = polled.internal;
         source = 'store';
+        if (polled.retryAfterMs !== undefined) {
+          retryAfterMs =
+            retryAfterMs === undefined
+              ? polled.retryAfterMs
+              : Math.max(retryAfterMs, polled.retryAfterMs);
+        }
       }
     }
     const changed = appendStatus({
-      packetId,
+      packetId: manifest.id,
       store,
       internal,
       raw,
@@ -426,13 +454,12 @@ export async function runMonitor(
       internal,
       raw,
       changed,
-      terminal:
-        internal === 'released' || internal === 'rejected' || internal === 'metadata_rejected',
+      terminal: isConfirmTerminal(internal),
       credentialsNeeded: source === 'local' && credentialsNeeded,
       launchKit: launchKitAllowed(internal),
     });
   }
-  return { states };
+  return retryAfterMs === undefined ? { states } : { states, retryAfterMs };
 }
 
 export function runExplain(input: { store: Store; rawText: string; code?: string }): {
