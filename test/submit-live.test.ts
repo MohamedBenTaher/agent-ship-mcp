@@ -5,7 +5,7 @@ import { mkdtemp as mkdtempAsync } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { savePacket } from '../src/db.js';
+import { loadPacket, savePacket } from '../src/db.js';
 import { hashManifest, type PacketManifest } from '../src/domain.js';
 import { packetDir } from '../src/home.js';
 import {
@@ -589,6 +589,47 @@ describe('live store submit', () => {
     assert.equal(play.commits, 0);
   });
 
+  it('uploads an app bundle the user already built', async () => {
+    const manifest = loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installPlayKey(home);
+    const bundle = path.join(home, 'already-built.aab');
+    const bytes = Buffer.from('prebuilt-bundle-bytes');
+    writeFileSync(bundle, bytes);
+    const play = playMock();
+    const uploaded = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      playBundlePath: bundle,
+      http: play.http,
+    });
+    assert.equal(play.bundlePosts, 1);
+    assert.equal(Buffer.compare(Buffer.from(play.bundleBody), bytes), 0);
+    assert.equal(uploaded.results[0]?.status, 'needs_human');
+    assert.equal(
+      uploaded.results[0]?.manualSteps.some((step) => step.title === 'privacy.data_safety'),
+      true,
+    );
+    const again = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      playBundlePath: bundle,
+      http: play.http,
+    });
+    assert.equal(play.bundlePosts, 1);
+    assert.equal(again.results[0]?.status, 'needs_human');
+  });
+
   it('posts an importable Play Data safety CSV once and does not invent question ids', async () => {
     const id = await sealHarbor(dirs, {
       practices: [
@@ -1134,6 +1175,8 @@ function playMock(): {
   deletes: number;
   editMissing: boolean;
   dataSafetyPosts: number;
+  bundlePosts: number;
+  bundleBody: Uint8Array;
 } {
   const images = new Map<string, string[]>();
   const calls: string[] = [];
@@ -1146,6 +1189,8 @@ function playMock(): {
     deletes: 0,
     imagePosts: 0,
     dataSafetyPosts: 0,
+    bundlePosts: 0,
+    bundleBody: new Uint8Array(),
     editMissing: false,
     listings: [] as unknown[],
   };
@@ -1215,6 +1260,14 @@ function playMock(): {
       state.commits += 1;
       return json(200, { id: 'edit-1' });
     }
+    if (request.method === 'POST' && pathname.endsWith('/bundles')) {
+      state.bundlePosts += 1;
+      state.bundleBody =
+        typeof request.body === 'string'
+          ? new TextEncoder().encode(request.body)
+          : new Uint8Array(request.body ?? []);
+      return json(200, { versionCode: 21 });
+    }
     if (request.method === 'POST' && pathname.endsWith('/dataSafety')) {
       state.dataSafetyPosts += 1;
       return json(200, {});
@@ -1257,6 +1310,12 @@ function playMock(): {
     },
     get dataSafetyPosts() {
       return state.dataSafetyPosts;
+    },
+    get bundlePosts() {
+      return state.bundlePosts;
+    },
+    get bundleBody() {
+      return state.bundleBody;
     },
   };
 }
