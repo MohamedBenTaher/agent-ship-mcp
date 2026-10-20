@@ -44,7 +44,17 @@ After publish, the same bin is:
 }
 ```
 
-`npx -y agentship-mcp` does nothing useful until that publish. The `bin` field is `agentship-mcp` → `dist/index.js`.
+`npx -y agentship-mcp` installs that published package. It is not on the registry yet.
+
+## Publish
+
+Publishing is a registry action by the package owner. From a clean checkout of the version you want to release:
+
+```bash
+npm publish
+```
+
+`prepack` runs `npm run build`, so the tarball contains `dist/` even though `dist/` is gitignored. The `bin` is `agentship-mcp` → `dist/index.js`. `engines` is Node `>=22.13`. CI runs `npm pack` (which builds) and launches the packed bin over stdio. CI does not publish. `npm view agentship-mcp` stays 404 until this command succeeds.
 
 State and packets go to `AGENTSHIP_HOME`, or `~/.agentship` when that variable is unset. The directory is created mode `0700` when the process is allowed to.
 

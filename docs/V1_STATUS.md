@@ -109,6 +109,10 @@ These stay `needs_human` because the public write was not verified, or the packe
 13. **Apple screenshot class.** Apple does not publish a pixel-to-enum table. The adapter sends `APP_IPHONE_61` for the snapshot Dynamic Island medium sizes and `APP_IPAD_PRO_3GEN_129` for the 13-inch sizes. A dimension rejection stays an asset error. See [DECISIONS.md](../DECISIONS.md).
 14. **Play image types.** `phoneScreenshots`, `featureGraphic`, and `icon` come from the Android Publisher `AppImageType` reference. The snapshot no longer lists `play_image_type_enum` as unverified.
 
+## Package
+
+`prepack` runs `npm run build`, so `npm pack` and `npm publish` include `dist/` while `dist/` stays gitignored. `bin` is `agentship-mcp` → `dist/index.js`. `files` includes `dist` and `docs/requirements/snapshot.yaml`. `engines` is Node `>=22.13`. CI removes `dist/`, packs, installs the tarball, and checks MCP `initialize` plus `tools/list`. The owner publishes with `npm publish`. CI does not publish. `npm view agentship-mcp` stays 404 until that command.
+
 ## Still out of scope
 
 Hosted watcher, Postgres, Redis, browser submission, promising a review outcome, compiling or signing a binary, creating an Apple or Google account, and writing Apple privacy nutrition labels. The Launch Kit export does not submit, post, or mark a packet approved.

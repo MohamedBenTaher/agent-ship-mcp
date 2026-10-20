@@ -17,8 +17,8 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 
 | Status | Rows |
 | --- | --- |
-| DONE | 15 |
-| PARTIAL | 11 |
+| DONE | 16 |
+| PARTIAL | 10 |
 | MISSING | 0 |
 | NEEDS_HUMAN_BY_DESIGN | 4 |
 | **Total** | **30** |
@@ -63,7 +63,7 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 | Apple review contact and demo account on the wire | SPEC "Fields the APIs can carry", "Submit" | DONE | Contact is stored in `review-contact.json` and on the manifest without the password. Live submit posts `appStoreReviewDetails` with name, email, phone, notes, and demo username. `test/review-contact.test.ts` and `test/submit-live.test.ts`. | The password stays `[redacted]`. A human pastes it in App Store Connect. The review page names that step. |
 | Apple privacy attestation after the human enters the label | SPEC "Store-difference engine" write behavior | DONE | A later `seal_packet` with `privacyAnswersEntered` sets `privacy.appleAttestation`. Submit still returns `privacy.answers.checklist` and does not write the label. After the flag the manifest and the checklist say it is an attestation the tool did not read back. `test/privacy-attestation.test.ts`. | The write endpoint stays unverified. Approval is still the existing review-decision row for the new packet hash. |
 | Age rating, content rating, agreements, export compliance | SPEC "Fields that become a copy-ready packet", "Submit" Apple and Google preconditions | DONE | `seal_packet` stores `policyAnswers` and a `consoleChecklist`. The review page and submit manual steps name age rating, Play content rating, agreements, export compliance, and category. Nothing is posted. `test/policy-checklist.test.ts`. | Category stays unsent until the user confirms it, and a confirmed category is still not posted. An API error that names these forms still falls through the translator unless the text matches another rule. |
-| `npx` distribution | TECHNICAL "Stack"; DECISIONS 2; README "Run it" | PARTIAL | `package.json` `bin` is `agentship-mcp` → `./dist/index.js`. `files` is `dist` plus `docs/requirements/snapshot.yaml`. Engines `node >=22.13`. Shebang on `src/index.ts` is preserved by `tsc`. | See the distribution section below. The documented `npx -y agentship-mcp` install does not work today. |
+| `npx` distribution | TECHNICAL "Stack"; DECISIONS 2; README "Run it" | DONE | `prepack` runs `npm run build`. `bin` is `agentship-mcp` → `./dist/index.js`. `files` includes `dist` and `docs/requirements/snapshot.yaml`. Engines `node >=22.13`. CI deletes `dist/`, runs `npm pack`, installs the tarball, and completes MCP `initialize` plus `tools/list`. `scripts/pack-smoke.ts`. | The registry package is still unpublished. The owner runs `npm publish`. CI does not. `npm view agentship-mcp` stays 404 until that command. |
 | Create the App Store Connect app record | SPEC "Submit" Apple preconditions; snapshot `apple_create_app_record_api` | NEEDS_HUMAN_BY_DESIGN | `src/stores/apple-submit.ts:127-131` returns `apple.app_record.missing` and does not call `POST /v1/apps`. | The missing-app HTTP fixture is not asserted. A static "App record" step is also always added (`src/pipeline.ts:536-541`). |
 | Processed binary is a precondition | SPEC "Submit"; DECISIONS 7 | NEEDS_HUMAN_BY_DESIGN | No EAS, Xcode, Gradle, or `flutter build` invocation in `src/`. Apple stops with `submit.build_missing` when no `buildId` and no `VALID` build matches the marketing version (`apple-submit.ts:91-97`, `724-757`). | `submit.build_missing` is tested against a mock with no VALID build. The user still uploads the build. |
 | Apple privacy nutrition-label write | SPEC "Store-difference engine"; snapshot `apple_privacy_write_api` | NEEDS_HUMAN_BY_DESIGN | Checklist step is asserted on a successful mock submit. `privacyAnswersEntered` records an attestation and still does not POST the label. | The write endpoint stays unverified. Filing is a console action. |
@@ -82,9 +82,9 @@ Checked on this tree after `npm ci` and `npm run build` (Node v22.23.3).
 | `npm pack` contents | 35 files: `dist/**`, `docs/requirements/snapshot.yaml`, `package.json`, `README.md`, `LICENSE`. Fonts, `sharp`, and `@resvg/resvg-js` are dependencies, not packed files. |
 | Install the tarball and run the bin | The bin is a symlink to `dist/index.js`. An MCP `initialize` request returned `serverInfo.name` `agentship`, version `0.1.0`. The installed copy loaded snapshot `2026-10-18.1` from inside the package. |
 | Registry | `npm view agentship-mcp` is HTTP 404. `npx -y agentship-mcp` cannot install the package. |
-| Lifecycle | No `prepack` or `prepare` script. `dist/` is gitignored. A publish that skips `npm run build` omits the bin target. |
+| Lifecycle | `prepack` runs `npm run build`. `dist/` stays gitignored. `npm pack` from a clean `dist/` still contains the bin. |
 
-Local pack-and-run works. The install path in the README does not, until the package is built and published.
+CI packs the tarball and launches it. It does not publish. The owner publishes with `npm publish`. `npm view agentship-mcp` stays 404 until that command succeeds.
 
 ## Build to complete
 
@@ -225,6 +225,8 @@ Depends on: none.
 Scope: Add a `prepack` script that runs `npm run build` so `npm pack` and `npm publish` include `dist/`. Keep `files` and the `bin` path. Document that publish is a registry action by the package owner. Do not publish from CI in this PR.
 
 Acceptance: `npm pack --ignore-scripts` is not the path under test. `npm pack` from a clean `dist/` produces a tarball whose `agentship-mcp` bin answers MCP `initialize`, and the packed server loads `docs/requirements/snapshot.yaml`. `npm view` stays 404 until a person publishes.
+
+Status: DONE. `package.json` `prepack`, `.github/workflows/ci.yml`, `scripts/pack-smoke.ts`. The human publish command is `npm publish` in the README. CI does not publish.
 
 Depends on: none. Publishing itself needs the owner's npm credentials (human).
 
