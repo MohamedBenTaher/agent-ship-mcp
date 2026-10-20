@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { InternalStatus, PacketManifest, Store } from '../domain.js';
 import { assertNever } from '../domain.js';
 import { mapAppleState } from '../monitor/machine.js';
+import { type Clock, SERVER_ERROR_BACKOFF_MS, systemClock } from '../monitor/wait.js';
 import { explainStoreError } from '../translate/translate.js';
 import { submitApple } from './apple-submit.js';
 import { appleCredsFromEnv, playCredsFromEnv } from './clients.js';
@@ -103,20 +104,45 @@ export async function pollLiveStore(input: {
   manifest: PacketManifest;
   store: Store;
   http: HttpClient;
-}): Promise<{ raw: string; internal: InternalStatus } | undefined> {
+  clock?: Clock;
+}): Promise<{ raw: string; internal: InternalStatus; retryAfterMs?: number } | undefined> {
   const secrets = collectSecrets(input.store);
-  try {
-    const http = await authorizedClient(input.store, input.http, secrets);
-    if (input.store === 'apple') {
-      return pollApple({ manifest: input.manifest, http, secrets });
+  const clock = input.clock ?? systemClock();
+  let serverErrors = 0;
+  while (true) {
+    try {
+      const http = await authorizedClient(input.store, input.http, secrets);
+      if (input.store === 'apple') {
+        return await pollApple({ manifest: input.manifest, http, secrets });
+      }
+      if (input.store === 'google') {
+        return await pollPlay({ manifest: input.manifest, http, secrets });
+      }
+      return assertNever(input.store, 'pollLiveStore');
+    } catch (error) {
+      if (error instanceof StoreCallError && error.status === 429) {
+        return {
+          raw: '429',
+          internal: 'failed_retryable',
+          retryAfterMs: error.retryAfterMs ?? SERVER_ERROR_BACKOFF_MS,
+        };
+      }
+      if (
+        error instanceof StoreCallError &&
+        error.status >= 500 &&
+        error.status < 600 &&
+        serverErrors === 0
+      ) {
+        serverErrors += 1;
+        await clock.sleep(SERVER_ERROR_BACKOFF_MS);
+        continue;
+      }
+      const redacted = redactSecrets(
+        error instanceof Error ? error.message : 'poll failed',
+        secrets,
+      );
+      return { raw: truncate(redacted), internal: 'failed_retryable' };
     }
-    if (input.store === 'google') {
-      return pollPlay({ manifest: input.manifest, http, secrets });
-    }
-    return assertNever(input.store, 'pollLiveStore');
-  } catch (error) {
-    const redacted = redactSecrets(error instanceof Error ? error.message : 'poll failed', secrets);
-    return { raw: truncate(redacted), internal: 'failed_retryable' };
   }
 }
 

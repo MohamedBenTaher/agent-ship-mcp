@@ -44,7 +44,17 @@ After publish, the same bin is:
 }
 ```
 
-`npx -y agentship-mcp` does nothing useful until that publish. The `bin` field is `agentship-mcp` → `dist/index.js`.
+`npx -y agentship-mcp` installs that published package. It is not on the registry yet.
+
+## Publish
+
+Publishing is a registry action by the package owner. From a clean checkout of the version you want to release:
+
+```bash
+npm publish
+```
+
+`prepack` runs `npm run build`, so the tarball contains `dist/` even though `dist/` is gitignored. The `bin` is `agentship-mcp` → `dist/index.js`. `engines` is Node `>=22.13`. CI runs `npm pack` (which builds) and launches the packed bin over stdio. CI does not publish. `npm view agentship-mcp` stays 404 until this command succeeds.
 
 State and packets go to `AGENTSHIP_HOME`, or `~/.agentship` when that variable is unset. The directory is created mode `0700` when the process is allowed to.
 
@@ -120,7 +130,7 @@ npm run e2e
 4. **Metadata pack** drafts the fields the packet can carry, and writes a copy sheet for the fields the APIs do not accept yet. Sealing without that draft stays a draft. Apple what's new is included only when `build_metadata` receives a changelog. A locale the project does not already contain cannot be sealed until `confirmedLocales` names it. Store locale tags come from `snapshot.yaml`.
 5. **Review** the packet on a local HTML page, then record an approval for that exact content hash.
 6. **Submit** the sealed packet. The default is a dry-run. A live call runs only when `dryRun` is false, `confirmSubmit` is true, the recorded approval matches the current packet hash, and that store's credentials are present.
-7. **Monitor** local, mocked, or polled status, then translate a rejection into a change list.
+7. **Monitor** local, mocked, or polled status. `waitMs` 0 is one poll. A longer wait sleeps with jitter, honors `Retry-After`, and stops at 30 minutes. Then translate a rejection into a change list. `rescue` applies a metadata, asset, or privacy edit to a child packet and stops after three children of that store version. It does not submit the child. The child needs a new review approval of its own hash. A binary or unknown rejection creates no child.
 
 `open_review` writes `review.html` in the packet directory and returns a `file://` URL. It does not start a server and does not open a browser. Images are relative paths next to that file. The page cannot record the decision itself: `file://` cannot write into the packet store. `record_review_decision` stores the human decision for one content hash. A confirmed submit without an `approved` decision for the current hash returns `needs_human` and does not call a store. A dry-run does not require that approval. A draft review page is still written and says NOT SUBMITTABLE.
 
@@ -132,7 +142,7 @@ Age rating, Play content rating, agreements, export compliance, and category are
 
 Optional `submit` fields for a live call: `buildId` (an already-uploaded App Store build), `playVersionCode`, `playTrack` (defaults to `production` when a version code is set), and `playBundlePath` (an `.aab` you already built). The tool does not compile one.
 
-Launch Kit writes a local folder from a sealed packet: status, before/after images, a preview GIF, and a post draft. It does not contact a store and it does not post. A draft packet is refused. See [the spec](docs/SPEC.md) and the gate note in [v1 status](docs/V1_STATUS.md).
+Launch Kit writes a local folder only after every targeted store is `approved` or `released`: status, before/after images, a preview GIF, and a post draft. It does not contact a store and it does not post. A draft, a sealed packet that has not been approved, `in_review`, `submitted`, and `unknown` return `launch_kit.not_approved` and write nothing. `status.md` says "Approved, not released." when that is the recorded state. See [the spec](docs/SPEC.md).
 
 ## Who it is for
 

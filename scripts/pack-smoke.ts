@@ -1,0 +1,110 @@
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { Client } from '@modelcontextprotocol/client';
+import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+
+const exec = promisify(execFile);
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+const EXPECTED_TOOLS = [
+  'build_metadata',
+  'detect_project',
+  'explain_store_error',
+  'export_launch_kit',
+  'extract_design',
+  'get_packet',
+  'map_store_differences',
+  'monitor',
+  'open_review',
+  'preflight',
+  'record_review_decision',
+  'render_feature_graphic',
+  'render_screenshots',
+  'rescue',
+  'seal_packet',
+  'submit',
+];
+
+async function main(): Promise<void> {
+  const pkg = JSON.parse(readFileSync(path.join(repo, 'package.json'), 'utf8')) as {
+    name: string;
+    version: string;
+  };
+  const tarball = path.join(repo, `${pkg.name}-${pkg.version}.tgz`);
+  if (!existsSync(tarball)) {
+    throw new Error(`Missing ${tarball}. Run npm pack so prepack can build dist/.`);
+  }
+  const stage = await mkdtemp(path.join(tmpdir(), 'agentship-pack-'));
+  const home = path.join(stage, 'home');
+  try {
+    await exec('npm', ['install', '--omit=dev', tarball], { cwd: stage });
+    const installed = path.join(stage, 'node_modules', pkg.name);
+    const bin = path.join(stage, 'node_modules', '.bin', 'agentship-mcp');
+    const snapshotYaml = path.join(installed, 'docs', 'requirements', 'snapshot.yaml');
+    if (!existsSync(bin)) {
+      throw new Error('Packed install has no agentship-mcp bin');
+    }
+    if (!existsSync(path.join(installed, 'dist', 'index.js'))) {
+      throw new Error('Packed install is missing dist/index.js');
+    }
+    if (!existsSync(snapshotYaml)) {
+      throw new Error('Packed install is missing docs/requirements/snapshot.yaml');
+    }
+    // Packed artifact path exists only after npm install of the tarball.
+    const snapshotModule = (await import(
+      pathToFileURL(path.join(installed, 'dist', 'snapshot.js')).href
+    )) as { loadSnapshot: () => { snapshot_version?: string } };
+    const snapshot = snapshotModule.loadSnapshot();
+    if (!snapshot.snapshot_version) {
+      throw new Error('Packed server did not load a snapshot version');
+    }
+    const transport = new StdioClientTransport({
+      command: bin,
+      args: [],
+      cwd: installed,
+      env: { ...getDefaultEnvironment(), AGENTSHIP_HOME: home },
+      stderr: 'pipe',
+    });
+    let stderr = '';
+    transport.stderr?.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    const client = new Client({ name: 'agentship-pack-smoke', version: '0.0.0' });
+    try {
+      await client.connect(transport);
+      const info = client.getServerVersion();
+      if (info?.name !== 'agentship' || info?.version !== pkg.version) {
+        throw new Error(
+          `initialize returned ${JSON.stringify(info)}, expected agentship ${pkg.version}`,
+        );
+      }
+      const listed = await client.listTools();
+      const tools = listed.tools.map((tool) => tool.name).sort();
+      if (tools.join(',') !== EXPECTED_TOOLS.join(',')) {
+        throw new Error(`tools/list returned ${tools.join(', ')}`);
+      }
+    } finally {
+      await client.close();
+    }
+    if (stderr.includes('BEGIN PRIVATE KEY') || stderr.includes('PRIVATE KEY')) {
+      throw new Error('Packed server wrote key material to stderr');
+    }
+    process.stdout.write(
+      `packed ${pkg.name}@${pkg.version} initialize ok, tools/list ${EXPECTED_TOOLS.length}, snapshot ${snapshot.snapshot_version}\n`,
+    );
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+    await rm(tarball, { force: true });
+  }
+}
+
+main().catch((error: unknown) => {
+  const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
+  process.stderr.write(`${message}\n`);
+  process.exit(1);
+});

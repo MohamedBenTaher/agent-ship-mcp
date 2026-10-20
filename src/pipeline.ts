@@ -1,7 +1,9 @@
 import path from 'node:path';
 import {
   appendStatus,
+  countDescendants,
   latestStatuses,
+  lineageRoot,
   listSubmitSteps,
   loadPacket,
   loadWork,
@@ -16,6 +18,7 @@ import {
   blockers,
   type DataPractice,
   type Finding,
+  INTERNAL_STATUSES,
   type InternalStatus,
   type MetadataDraft,
   type PacketManifest,
@@ -27,7 +30,9 @@ import {
 import { packetDir, workDir } from './home.js';
 import { LaunchKitRefusal, type LaunchKitResult, writeLaunchKit } from './launch/kit.js';
 import { buildMetadata } from './metadata/build.js';
-import { launchKitAllowed, mapStoreState } from './monitor/machine.js';
+import { launchKitAllowed } from './monitor/machine.js';
+import { mockInternal, mockRaw } from './monitor/mock.js';
+import { type Clock, isConfirmTerminal, runMonitorLoop } from './monitor/wait.js';
 import { sealPacket } from './packet/seal.js';
 import { checklistStepsFor } from './policy/checklist.js';
 import { preflight } from './preflight/run.js';
@@ -39,6 +44,7 @@ import {
   renderFeatureGraphic,
   renderScreenshots,
 } from './render/render.js';
+import { applyRescueEdits, draftsFromManifest } from './rescue/apply.js';
 import {
   approvalGap,
   approvalManualStep,
@@ -52,7 +58,8 @@ import { fetchHttpClient, type HttpClient } from './stores/http.js';
 import { type ExecutedStep, pollLiveStore, runLiveStore } from './stores/live.js';
 import { explainStoreError, rescueAllowed, type Translation } from './translate/translate.js';
 
-const RESCUE_LIMIT = 4;
+/** Three child packets for one store version. The next rescue returns rescue.limit. */
+const MAX_RESCUE_CHILDREN = 3;
 
 export async function detectProject(projectRoot: string): Promise<{
   candidates: Array<{ root: string; framework: Project['framework'] }>;
@@ -366,54 +373,77 @@ export async function runSubmit(input: {
   return { results };
 }
 
+type MonitorState = {
+  store: Store;
+  internal: InternalStatus;
+  raw: string;
+  changed: boolean;
+  terminal: boolean;
+  credentialsNeeded: boolean;
+  launchKit: boolean;
+};
+
 export async function runMonitor(
   packetId: string,
-  options?: { http?: HttpClient },
-): Promise<{
-  states: Array<{
-    store: Store;
-    internal: InternalStatus;
-    raw: string;
-    changed: boolean;
-    terminal: boolean;
-    credentialsNeeded: boolean;
-    launchKit: boolean;
-  }>;
-}> {
+  options?: { http?: HttpClient; waitMs?: number; clock?: Clock; random?: () => number },
+): Promise<{ states: MonitorState[] }> {
   const loaded = loadPacket(packetId);
   if (!loaded) {
     throw new Error(`No packet ${packetId}`);
   }
-  const states = [];
-  for (const store of loaded.manifest.stores) {
+  const prior = latestStatuses(packetId);
+  const alreadyTerminal = loaded.manifest.stores.every((store) => {
+    const row = prior.find((item) => item.store === store);
+    return row ? isConfirmTerminal(row.internal) : false;
+  });
+  const snapshot = await runMonitorLoop({
+    waitMs: options?.waitMs,
+    alreadyTerminal,
+    clock: options?.clock,
+    random: options?.random,
+    poll: () => pollPacket(loaded.manifest, options),
+  });
+  return { states: snapshot.states };
+}
+
+async function pollPacket(
+  manifest: PacketManifest,
+  options?: { http?: HttpClient; clock?: Clock },
+): Promise<{ states: MonitorState[]; retryAfterMs?: number }> {
+  const states: MonitorState[] = [];
+  let retryAfterMs: number | undefined;
+  for (const store of manifest.stores) {
     const script = process.env.AGENTSHIP_MOCK_STATES;
     const credentialsNeeded = store === 'apple' ? !appleCredsFromEnv() : !playCredsFromEnv();
     let raw = 'local';
     let source: 'mock' | 'local' | 'store' = 'local';
     let internal: InternalStatus = credentialsNeeded ? 'needs_human' : 'unknown';
     if (script) {
-      const sequence = script
-        .split(',')
-        .map((item) => item.trim())
-        .filter((item) => item.length > 0);
-      const index = Math.min(statusCount(packetId, store), Math.max(sequence.length - 1, 0));
-      raw = sequence[index] ?? 'local';
+      const index = statusCount(manifest.id, store);
+      raw = mockRaw(script, store, index);
       source = 'mock';
-      internal = mapStoreState(store, raw);
-    } else if (!credentialsNeeded && listSubmitSteps(packetId, store).length > 0) {
+      internal = mockInternal(store, raw);
+    } else if (!credentialsNeeded && listSubmitSteps(manifest.id, store).length > 0) {
       const polled = await pollLiveStore({
-        manifest: loaded.manifest,
+        manifest,
         store,
         http: options?.http ?? fetchHttpClient(),
+        clock: options?.clock,
       });
       if (polled) {
         raw = polled.raw;
         internal = polled.internal;
         source = 'store';
+        if (polled.retryAfterMs !== undefined) {
+          retryAfterMs =
+            retryAfterMs === undefined
+              ? polled.retryAfterMs
+              : Math.max(retryAfterMs, polled.retryAfterMs);
+        }
       }
     }
     const changed = appendStatus({
-      packetId,
+      packetId: manifest.id,
       store,
       internal,
       raw,
@@ -424,13 +454,12 @@ export async function runMonitor(
       internal,
       raw,
       changed,
-      terminal:
-        internal === 'released' || internal === 'rejected' || internal === 'metadata_rejected',
+      terminal: isConfirmTerminal(internal),
       credentialsNeeded: source === 'local' && credentialsNeeded,
       launchKit: launchKitAllowed(internal),
     });
   }
-  return { states };
+  return retryAfterMs === undefined ? { states } : { states, retryAfterMs };
 }
 
 export function runExplain(input: { store: Store; rawText: string; code?: string }): {
@@ -455,9 +484,6 @@ export async function runRescue(input: {
     throw new Error(`No packet ${input.packetId}`);
   }
   const translation = explainStoreError({ store: input.store, rawText: input.rawText });
-  if (loaded.manifest.revision >= RESCUE_LIMIT) {
-    return { stopped: { reason: 'rescue.limit', translation } };
-  }
   if (!rescueAllowed(translation)) {
     return {
       stopped: {
@@ -465,6 +491,9 @@ export async function runRescue(input: {
         translation,
       },
     };
+  }
+  if (countDescendants(lineageRoot(input.packetId)) >= MAX_RESCUE_CHILDREN) {
+    return { stopped: { reason: 'rescue.limit', translation } };
   }
   if (!input.confirmCopy || !input.confirmPrivacy) {
     return {
@@ -481,23 +510,30 @@ export async function runRescue(input: {
     };
   }
   const key = loaded.projectKey;
-  const drafts = (loadWork<MetadataDraft[]>(key, 'drafts') ?? []).map((draft) =>
-    draft.store === input.store
-      ? { ...draft, fields: { ...draft.fields, rescueNote: translation.summary } }
-      : draft,
-  );
-  const assets = loadWork<Asset[]>(key, 'assets') ?? [];
+  const storedDrafts = loadWork<MetadataDraft[]>(key, 'drafts') ?? [];
+  const edited = await applyRescueEdits({
+    store: input.store,
+    rawText: input.rawText,
+    actions: translation.actions,
+    drafts: draftsFromManifest(loaded.manifest, storedDrafts),
+    assets: loadWork<Asset[]>(key, 'assets') ?? [],
+    practices: loaded.manifest.privacy.practices,
+    locales: loaded.manifest.locales,
+  });
   const sealed = await sealPacket({
     project,
     projectKey: key,
     stores: loaded.manifest.stores,
-    locales: loaded.manifest.locales,
-    drafts,
-    assets,
+    locales: edited.locales,
+    drafts: edited.drafts,
+    assets: edited.assets,
+    practices: edited.practices,
     confirmCopy: true,
     confirmPrivacy: true,
     requiresLogin: loaded.manifest.requiresLogin,
-    confirmedLocales: loaded.manifest.locales.filter((locale) => !project.locales.includes(locale)),
+    confirmedLocales: edited.locales.filter((locale) => !project.locales.includes(locale)),
+    acknowledgeWarningIds: loaded.manifest.acknowledgedWarningIds,
+    policyAnswers: loaded.manifest.policyAnswers,
     reviewContact: loaded.manifest.review,
     demoAccount: loaded.manifest.review?.demoUsername
       ? { username: loaded.manifest.review.demoUsername, password: '[redacted]' }
@@ -601,18 +637,49 @@ export function getPacket(packetId: string): {
   return { manifest: loaded.manifest, status: latestStatuses(packetId) };
 }
 
-// A sealed packet is the export source. v1 does not invent an approved status.
-// docs/V1_STATUS.md records how that differs from the spec's approval gate.
 export async function runExportLaunchKit(packetId: string): Promise<LaunchKitResult> {
   const packet = getPacket(packetId);
-  if (packet.manifest.stage !== 'sealed') {
-    throw new LaunchKitRefusal(packetId, packet.manifest.stage);
+  const detail = launchKitRefusalDetail(packet.manifest, packet.status);
+  if (detail) {
+    throw new LaunchKitRefusal(packetId, detail);
   }
   return writeLaunchKit({
     manifest: packet.manifest,
     status: packet.status,
     packetDirectory: packetDir(packet.manifest.id),
   });
+}
+
+function launchKitRefusalDetail(
+  manifest: PacketManifest,
+  status: Array<{ store: string; internal: string }>,
+): string | undefined {
+  if (manifest.stage !== 'sealed') {
+    return `still ${manifest.stage}`;
+  }
+  const ready = manifest.stores.every((store) => {
+    const internal = knownStatus(status.find((item) => item.store === store)?.internal);
+    return internal !== undefined && launchKitAllowed(internal);
+  });
+  if (ready) {
+    return undefined;
+  }
+  const listed = manifest.stores
+    .map((store) => `${store}=${status.find((item) => item.store === store)?.internal ?? 'none'}`)
+    .join(', ');
+  return `not approved (${listed})`;
+}
+
+function knownStatus(value: string | undefined): InternalStatus | undefined {
+  if (!value) {
+    return undefined;
+  }
+  for (const status of INTERNAL_STATUSES) {
+    if (status === value) {
+      return status;
+    }
+  }
+  return undefined;
 }
 
 export { missingIdentity };

@@ -11,6 +11,7 @@ import {
   getPacket,
   runBuildMetadata,
   runExportLaunchKit,
+  runMonitor,
   runPreflight,
   runRenderFeature,
   runRenderScreenshots,
@@ -97,13 +98,59 @@ describe('export_launch_kit', () => {
     assert.ok(sealed.dir);
     assert.ok(sealed.manifest);
 
+    await assert.rejects(
+      () => runExportLaunchKit(sealed.packetId ?? ''),
+      (error: unknown) => {
+        assert.ok(error instanceof LaunchKitRefusal);
+        assert.equal(error.code, 'launch_kit.not_approved');
+        assert.match(error.message, /not approved/);
+        assert.match(error.message, /wrote nothing/);
+        return true;
+      },
+    );
+    assert.equal(existsSync(path.join(sealed.dir, 'launch-kit')), false);
+
+    process.env.AGENTSHIP_MOCK_STATES = 'IN_REVIEW';
+    await runMonitor(sealed.packetId);
+    await assert.rejects(
+      () => runExportLaunchKit(sealed.packetId ?? ''),
+      /launch_kit.not_approved/,
+    );
+    assert.equal(existsSync(path.join(sealed.dir, 'launch-kit')), false);
+
+    process.env.AGENTSHIP_MOCK_STATES = 'WAITING_FOR_REVIEW';
+    await runMonitor(sealed.packetId);
+    await assert.rejects(
+      () => runExportLaunchKit(sealed.packetId ?? ''),
+      /launch_kit.not_approved/,
+    );
+    assert.equal(existsSync(path.join(sealed.dir, 'launch-kit')), false);
+
+    process.env.AGENTSHIP_MOCK_STATES = 'NOT_A_REAL_STATE';
+    await runMonitor(sealed.packetId);
+    await assert.rejects(
+      () => runExportLaunchKit(sealed.packetId ?? ''),
+      /launch_kit.not_approved/,
+    );
+    assert.equal(existsSync(path.join(sealed.dir, 'launch-kit')), false);
+
+    process.env.AGENTSHIP_MOCK_STATES = 'apple=PENDING_DEVELOPER_RELEASE,google=inProgress';
+    const monitored = await runMonitor(sealed.packetId);
+    assert.equal(monitored.states.find((state) => state.store === 'apple')?.internal, 'approved');
+    assert.equal(
+      monitored.states.find((state) => state.store === 'apple')?.raw,
+      'PENDING_DEVELOPER_RELEASE',
+    );
+    assert.equal(monitored.states.find((state) => state.store === 'google')?.internal, 'approved');
+    delete process.env.AGENTSHIP_MOCK_STATES;
+
     const result = await runExportLaunchKit(sealed.packetId);
     assert.equal(result.dir, path.join(sealed.dir, 'launch-kit'));
     assert.equal(result.manifest.packetId, sealed.packetId);
     assert.equal(result.manifest.stage, 'sealed');
     assert.equal(result.manifest.appName, 'Harbor');
     assert.equal(result.manifest.version, '1.4.0');
-    assert.match(result.manifest.stateLabel, /No store approval is recorded/);
+    assert.match(result.manifest.stateLabel, /Approved, not released/);
     assert.deepEqual(result.manifest.omitted, []);
     assert.deepEqual(
       result.files.map((file) => path.relative(result.dir, file)).sort(),
@@ -130,12 +177,11 @@ describe('export_launch_kit', () => {
     assert.match(status, /1\.4\.0/);
     assert.match(status, new RegExp(sealed.packetId));
     assert.match(status, /apple, google/);
-    assert.match(status, /No store approval is recorded/);
+    assert.match(status, /Approved, not released/);
     assert.match(status, /15 MB/);
     assert.match(status, /## Listing/);
     assert.match(status, /## Checklist/);
-    assert.match(status, /^- State: Sealed\. No store approval is recorded\./m);
-    assert.equal(/Approved, not released/.test(status), false);
+    assert.match(status, /^- State: Approved, not released\./m);
 
     const post = readFileSync(path.join(result.dir, 'post.md'), 'utf8');
     assert.match(post, /Harbor 1\.4\.0/);
@@ -151,7 +197,9 @@ describe('export_launch_kit', () => {
     assert.ok((gif.pageHeight ?? 0) <= 1200);
     assert.ok((gif.delay ?? [1000]).every((value) => value === 1000));
     assert.ok(statSync(gifPath).size < GIF_BYTE_LIMIT);
-    assert.deepEqual(getPacket(sealed.packetId).status, []);
+    const recorded = getPacket(sealed.packetId).status;
+    assert.equal(recorded.find((item) => item.store === 'apple')?.internal, 'approved');
+    assert.equal(recorded.find((item) => item.store === 'google')?.internal, 'approved');
 
     const oneFrame = await writeLaunchKit({
       manifest: {
@@ -190,8 +238,8 @@ describe('export_launch_kit', () => {
       (error: unknown) => {
         assert.ok(error instanceof LaunchKitRefusal);
         assert.equal(error.code, 'launch_kit.not_approved');
-        assert.match(error.message, /sealed packet/);
-        assert.match(error.message, /seal_packet/);
+        assert.match(error.message, /still draft/);
+        assert.match(error.message, /approved or released/);
         assert.match(error.message, /wrote nothing/);
         return true;
       },

@@ -17,8 +17,8 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 
 | Status | Rows |
 | --- | --- |
-| DONE | 13 |
-| PARTIAL | 13 |
+| DONE | 16 |
+| PARTIAL | 10 |
 | MISSING | 0 |
 | NEEDS_HUMAN_BY_DESIGN | 4 |
 | **Total** | **30** |
@@ -32,7 +32,7 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 | 3 | iPhone, Play phone, and feature-graphic files match snapshot sizes and are byte-stable across two runs | Met. Sizes, alpha, two-run bytes, and committed hashes: `test/render.test.ts`, `test/goldens/screenshot-studio.json`. |
 | 4 | Resubmitting the same packet id does not create a second store version | Met for a failed Apple screenshot that is resumed (`test/submit-live.test.ts`, `versionPosts` stays 1). A second call after a fully successful submit is not its own assertion. Step recall in `src/stores/apple-submit.ts` and `src/stores/play-submit.ts` is what prevents the duplicate. |
 | 5 | A metadata rejection produces a child; a binary rejection does not | Met. `test/pipeline.test.ts` and `test/translate.test.ts`. |
-| 6 | Launch Kit fails in `in_review` and succeeds in `approved` | Not met. Export follows `stage === "sealed"`. A draft is refused. Store status is not the gate. |
+| 6 | Launch Kit fails in `in_review` and succeeds in `approved` | Met. `test/launch-kit.test.ts`. A sealed packet with no status, `in_review`, `submitted`, and `unknown` return `launch_kit.not_approved` and write nothing. `PENDING_DEVELOPER_RELEASE` / `approved` writes the directory. |
 
 ## Capability table
 
@@ -55,15 +55,15 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 | Live Apple submit | SPEC "Submit"; TECHNICAL milestones 10 and 13; DECISIONS 18 | PARTIAL | Mocked flow creates one version, resumes a failed screenshot without a second version, submits review, posts the review detail, and returns the privacy checklist. `POST /v1/apps` is not called. Missing build stops at `submit.build_missing`. Display types `APP_IPHONE_61` and `APP_IPAD_PRO_3GEN_129`. | `submit.build_missing` is covered when the mock returns no VALID build. The screenshot class is still a warning; the display-type choice is unconfirmed against a real draft. No CI test hits Apple. `scripts/live-smoke.ts` is manual. |
 | Live Google Play submit | SPEC "Submit"; DECISIONS 18 | PARTIAL | One edit, image resume, track update, one commit, data-safety checklist, then a track poll of `draft`: `test/submit-live.test.ts:308-364`. Flow: `src/stores/play-submit.ts:42-87`. Drift throw: `play-submit.ts:130-137`. Image types `phoneScreenshots`, `featureGraphic`, `icon` (`play-submit.ts:18-22`). | `submit.drift` is covered, including deletion of the reopened edit. An importable CSV posts `{ safetyLabels }` once. A non-importable CSV keeps the commit and returns `needs_human` with `privacy.data_safety` until a later call records that it was filed. Optional `playBundlePath` can upload an `.aab` the user already built; the tool does not compile one. |
 | Idempotent live retry | SPEC "Submit"; TECHNICAL "Idempotency" | PARTIAL | `submit_steps` recall: `src/stores/steps.ts`. Apple version-create count stays 1 across a failed PUT and a retry (`submit-live.test.ts:255-271`). Play `editInserts` stays 1 across an image failure (`submit-live.test.ts:328-341`). Live attempt key is `{packetId}:{store}` (`pipeline.ts:273`). | A second Apple submit after a successful review submission does not POST another version or another review submission. Ambiguous in-flight adoption compares step rows, not the spec's `requestHash` of the remote body. |
-| Monitor | SPEC "Monitor"; TECHNICAL "Polling" | PARTIAL | Apple enum map and unknown: `test/machine.test.ts:13-23`. Mock script walks states: `test/pipeline.test.ts:161-166`. After a mocked submit, `monitor` reads the Apple version or the Play track: `submit-live.test.ts:289-292` and `359-363`. Poll: `src/stores/poll.ts:16-118`. `waitMs` cap 30 minutes: `src/server.ts:300-315`. | The wait loop sleeps 250 ms and only while `AGENTSHIP_MOCK_STATES` is set. No ±10% jitter, no 60 s / 15 min intervals, no `Retry-After`, no single confirming read on terminal states. Play `inProgress` maps to `approved` (`poll.ts:108-109`); that enum is a rollout status, and there is still no Play in-review value, which matches the spec's `unknown` rule for unmapped strings. With credentials and no submit steps, monitor returns `unknown` and does not call the store (`pipeline.ts:391-401`). |
+| Monitor | SPEC "Monitor"; TECHNICAL "Polling" | DONE | `waitMs` 0 is one poll. A longer wait uses ±10% jitter, 60s while a build is processing and 15min while `submitted` or `in_review`, honors `Retry-After` on 429, backs off 30s once on 5xx, and caps at 30 minutes. A packet already `released`, `rejected`, or `metadata_rejected` gets one confirming read. Unknown Play text stays `unknown`. `test/monitor-wait.test.ts`. | Play `inProgress` stays `approved` because it is the staged-rollout status (approved, not fully released). There is still no Play in-review value; an unmapped string is `unknown`. With credentials and no submit steps, monitor returns `unknown` and does not call the store. A wait without credentials does not spin. |
 | Error translator | SPEC "Error translator" | PARTIAL | Binary, metadata, unknown, and a set of App Store Connect and Play bodies: `test/translate.test.ts`. Rules: `src/translate/translate.ts:36-283`. Output is summary, actions, and `rawHash`. | The table is a TypeScript array, not the checked-in JSON file in the technical recommendations. `policy` is a class with no rule. `403` is auth only when the body matches the permission phrases. The first sighting of an unseen message stays `unknown` (tested). |
-| Rejection rescue | SPEC "Rejection-rescue loop" | PARTIAL | Child packet on `METADATA_REJECTED`, no child on `INVALID_BINARY`: `test/pipeline.test.ts:168-185`. Unknown translations are not rescuable: `test/translate.test.ts` plus `rescueAllowed` (`translate.ts:317-321`). Rescue does not call submit. Prior steps are reported (`pipeline.ts:491-499`). | The child only adds `rescueNote` (`pipeline.ts:472-476`). It does not apply the metadata, asset, or privacy action. `RESCUE_LIMIT` is 4 on the packet you pass (`pipeline.ts:53`, `446`). Rescuing the original (revision 1) never hits the limit. `countChildren` (`src/db.ts:149`) is unused. The third-child case is untested. |
-| Launch Kit | SPEC "Launch Kit" | PARTIAL | `status.md`, `before-after/`, `preview.gif` (≤1200 px, <15 MB, 1 s frames), `post.md`, draft refusal: `test/launch-kit.test.ts`. Writer: `src/launch/kit.ts`. | Gate is `stage === "sealed"` (`src/pipeline.ts:588-592`), so `in_review` still exports and `approved` is not required. `launchKitAllowed` (`src/monitor/machine.ts`) is not consulted. `before-after/` copies rendered assets, not source captures beside them. `post.md` is not passed through the ranking denylist. |
+| Rejection rescue | SPEC "Rejection-rescue loop" | DONE | A metadata rejection names the field and the child packet's field differs: `test/rescue.test.ts`. `INVALID_BINARY` and an `unknown` translation create no child. Three children of the store version, counted from the lineage root, then `rescue.limit`, including a later rescue of the original packet. Asset and privacy actions are applied in `src/rescue/apply.ts`. The child is a new hash with no review decision and is not submitted. | — |
+| Launch Kit | SPEC "Launch Kit" | PARTIAL | Export requires every targeted store to be `approved` or `released`: `test/launch-kit.test.ts`. `in_review`, `submitted`, `unknown`, and a sealed packet with no status write nothing. `status.md` says "Approved, not released." when every store is `approved`. Writer: `src/launch/kit.ts`. | `before-after/` copies rendered assets, not source captures beside them. `post.md` is not passed through the ranking denylist. |
 | Local MCP server, 16 tools, SQLite, `~/.agentship` | SPEC "v1 scope"; TECHNICAL "MCP tools" (14) plus the two review tools | DONE | Registration: `src/server.ts` (`detect_project` through `export_launch_kit`, 16 `registerTool` calls). Stdio entry: `src/index.ts`. e2e drives detect → preflight → render → metadata → seal → dry-run submit → explain → monitor → Launch Kit → `open_review` for both fixtures: `scripts/e2e.ts`. Home mode `0700`: `src/home.ts:5-14`. SQLite: `src/db.ts`. | `get_packet` and `rescue` are not in the e2e script. `get_packet` is used by the Launch Kit tests. The technical recommendations still list fourteen tools; `open_review` and `record_review_decision` are the two additions. |
 | Apple review contact and demo account on the wire | SPEC "Fields the APIs can carry", "Submit" | DONE | Contact is stored in `review-contact.json` and on the manifest without the password. Live submit posts `appStoreReviewDetails` with name, email, phone, notes, and demo username. `test/review-contact.test.ts` and `test/submit-live.test.ts`. | The password stays `[redacted]`. A human pastes it in App Store Connect. The review page names that step. |
 | Apple privacy attestation after the human enters the label | SPEC "Store-difference engine" write behavior | DONE | A later `seal_packet` with `privacyAnswersEntered` sets `privacy.appleAttestation`. Submit still returns `privacy.answers.checklist` and does not write the label. After the flag the manifest and the checklist say it is an attestation the tool did not read back. `test/privacy-attestation.test.ts`. | The write endpoint stays unverified. Approval is still the existing review-decision row for the new packet hash. |
 | Age rating, content rating, agreements, export compliance | SPEC "Fields that become a copy-ready packet", "Submit" Apple and Google preconditions | DONE | `seal_packet` stores `policyAnswers` and a `consoleChecklist`. The review page and submit manual steps name age rating, Play content rating, agreements, export compliance, and category. Nothing is posted. `test/policy-checklist.test.ts`. | Category stays unsent until the user confirms it, and a confirmed category is still not posted. An API error that names these forms still falls through the translator unless the text matches another rule. |
-| `npx` distribution | TECHNICAL "Stack"; DECISIONS 2; README "Run it" | PARTIAL | `package.json` `bin` is `agentship-mcp` → `./dist/index.js`. `files` is `dist` plus `docs/requirements/snapshot.yaml`. Engines `node >=22.13`. Shebang on `src/index.ts` is preserved by `tsc`. | See the distribution section below. The documented `npx -y agentship-mcp` install does not work today. |
+| `npx` distribution | TECHNICAL "Stack"; DECISIONS 2; README "Run it" | DONE | `prepack` runs `npm run build`. `bin` is `agentship-mcp` → `./dist/index.js`. `files` includes `dist` and `docs/requirements/snapshot.yaml`. Engines `node >=22.13`. CI deletes `dist/`, runs `npm pack`, installs the tarball, and completes MCP `initialize` plus `tools/list`. `scripts/pack-smoke.ts`. | The registry package is still unpublished. The owner runs `npm publish`. CI does not. `npm view agentship-mcp` stays 404 until that command. |
 | Create the App Store Connect app record | SPEC "Submit" Apple preconditions; snapshot `apple_create_app_record_api` | NEEDS_HUMAN_BY_DESIGN | `src/stores/apple-submit.ts:127-131` returns `apple.app_record.missing` and does not call `POST /v1/apps`. | The missing-app HTTP fixture is not asserted. A static "App record" step is also always added (`src/pipeline.ts:536-541`). |
 | Processed binary is a precondition | SPEC "Submit"; DECISIONS 7 | NEEDS_HUMAN_BY_DESIGN | No EAS, Xcode, Gradle, or `flutter build` invocation in `src/`. Apple stops with `submit.build_missing` when no `buildId` and no `VALID` build matches the marketing version (`apple-submit.ts:91-97`, `724-757`). | `submit.build_missing` is tested against a mock with no VALID build. The user still uploads the build. |
 | Apple privacy nutrition-label write | SPEC "Store-difference engine"; snapshot `apple_privacy_write_api` | NEEDS_HUMAN_BY_DESIGN | Checklist step is asserted on a successful mock submit. `privacyAnswersEntered` records an attestation and still does not POST the label. | The write endpoint stays unverified. Filing is a console action. |
@@ -82,9 +82,9 @@ Checked on this tree after `npm ci` and `npm run build` (Node v22.23.3).
 | `npm pack` contents | 35 files: `dist/**`, `docs/requirements/snapshot.yaml`, `package.json`, `README.md`, `LICENSE`. Fonts, `sharp`, and `@resvg/resvg-js` are dependencies, not packed files. |
 | Install the tarball and run the bin | The bin is a symlink to `dist/index.js`. An MCP `initialize` request returned `serverInfo.name` `agentship`, version `0.1.0`. The installed copy loaded snapshot `2026-10-18.1` from inside the package. |
 | Registry | `npm view agentship-mcp` is HTTP 404. `npx -y agentship-mcp` cannot install the package. |
-| Lifecycle | No `prepack` or `prepare` script. `dist/` is gitignored. A publish that skips `npm run build` omits the bin target. |
+| Lifecycle | `prepack` runs `npm run build`. `dist/` stays gitignored. `npm pack` from a clean `dist/` still contains the bin. |
 
-Local pack-and-run works. The install path in the README does not, until the package is built and published.
+CI packs the tarball and launches it. It does not publish. The owner publishes with `npm publish`. `npm view agentship-mcp` stays 404 until that command succeeds.
 
 ## Build to complete
 
@@ -196,6 +196,8 @@ Scope: For every action with `target` `metadata`, `asset`, or `privacy` and `res
 
 Acceptance: A metadata fixture yields a child whose named field changed. `INVALID_BINARY` yields no child. Three successful rescues then `rescue.limit`. An `unknown` translation yields no child.
 
+Status: DONE. `test/rescue.test.ts`, `src/rescue/apply.ts`. The child is sealed, not submitted, and has no review decision of its own.
+
 Depends on: 2, so the child can still seal after the edit.
 
 ### 12. Export Launch Kit only after store approval
@@ -203,6 +205,8 @@ Depends on: 2, so the child can still seal after the edit.
 Scope: `export_launch_kit` succeeds only when every targeted store's latest status is `approved` or `released`. `in_review`, `submitted`, `sealed` with no status, and `unknown` return `launch_kit.not_approved` and write nothing. `status.md` keeps the approved-but-not-released wording.
 
 Acceptance: The current sealed-but-unmonitored packet is refused. After a mocked status of `PENDING_DEVELOPER_RELEASE` / `approved`, the directory is written. `in_review` writes nothing.
+
+Status: DONE for the gate above. `test/launch-kit.test.ts`. The capability row stays PARTIAL because `before-after/` still copies rendered assets rather than source captures, and `post.md` is not passed through the ranking denylist.
 
 Depends on: monitor already records status events. No store change.
 
@@ -212,6 +216,8 @@ Scope: Default `waitMs` 0 stays one poll. When `waitMs` is set, sleep with ±10%
 
 Acceptance: A fake clock or a short budget shows the cap, the skip of a second terminal poll, and a 429 that waits on `Retry-After`. Unknown Play text stays `unknown`.
 
+Status: DONE. `test/monitor-wait.test.ts`, `src/monitor/wait.ts`.
+
 Depends on: none.
 
 ### 14. Make `npx -y agentship-mcp` installable
@@ -219,6 +225,8 @@ Depends on: none.
 Scope: Add a `prepack` script that runs `npm run build` so `npm pack` and `npm publish` include `dist/`. Keep `files` and the `bin` path. Document that publish is a registry action by the package owner. Do not publish from CI in this PR.
 
 Acceptance: `npm pack --ignore-scripts` is not the path under test. `npm pack` from a clean `dist/` produces a tarball whose `agentship-mcp` bin answers MCP `initialize`, and the packed server loads `docs/requirements/snapshot.yaml`. `npm view` stays 404 until a person publishes.
+
+Status: DONE. `package.json` `prepack`, `.github/workflows/ci.yml`, `scripts/pack-smoke.ts`. The human publish command is `npm publish` in the README. CI does not publish.
 
 Depends on: none. Publishing itself needs the owner's npm credentials (human).
 

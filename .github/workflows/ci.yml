@@ -38,3 +38,9 @@ jobs:
 
       - name: End to end
         run: npm run e2e
+
+      - name: Pack and launch
+        run: |
+          rm -rf dist
+          npm pack
+          node --disable-warning=ExperimentalWarning --import tsx scripts/pack-smoke.ts

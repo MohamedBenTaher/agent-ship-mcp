@@ -8,6 +8,45 @@ export function exceedsLimit(value: string, max: number): boolean {
   return codePoints > max || value.length > max;
 }
 
+export function fieldMaxChars(snapshot: Snapshot, store: Store, field: string): number | undefined {
+  if (store === 'apple') {
+    switch (field) {
+      case 'name':
+        return snapshot.apple.metadata.name.max_chars;
+      case 'subtitle':
+        return snapshot.apple.metadata.subtitle.max_chars;
+      case 'promotionalText':
+        return snapshot.apple.metadata.promotional_text.max_chars;
+      case 'description':
+        return snapshot.apple.metadata.description.max_chars;
+      case 'whatsNew':
+        return snapshot.apple.metadata.whats_new.max_chars;
+      default:
+        return undefined;
+    }
+  }
+  switch (field) {
+    case 'title':
+      return snapshot.google_play.metadata.title.max_chars;
+    case 'shortDescription':
+      return snapshot.google_play.metadata.short_description.max_chars;
+    case 'fullDescription':
+      return snapshot.google_play.metadata.full_description.max_chars;
+    default:
+      return undefined;
+  }
+}
+
+export function fieldMaxBytes(snapshot: Snapshot, store: Store, field: string): number | undefined {
+  if (store === 'apple' && field === 'keywords') {
+    return snapshot.apple.metadata.keywords.max_bytes;
+  }
+  if (store === 'apple' && field === 'reviewNotes') {
+    return snapshot.apple.metadata.review_notes.max_bytes;
+  }
+  return undefined;
+}
+
 export function fieldTooLong(
   snapshot: Snapshot,
   store: Store,

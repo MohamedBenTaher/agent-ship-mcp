@@ -319,32 +319,13 @@ export function createServer(): McpServer {
     'monitor',
     {
       description:
-        'Read store status for a packet. Without credentials this does not invent a remote status. When a live submit recorded remote ids and credentials are present, it polls that version or track. AGENTSHIP_MOCK_STATES feeds a comma-separated Apple state script and skips the network.',
+        'Read store status for a packet. waitMs 0 (the default) is one poll. A positive waitMs sleeps between polls with ±10% jitter, 60s while a build is processing and 15min while submitted or in_review, honors Retry-After on 429, and stops at 30 minutes. A packet already released, rejected, or metadata_rejected gets one confirming read. Without credentials this does not invent a remote status and does not spin. AGENTSHIP_MOCK_STATES skips the network.',
       inputSchema: z.object({
         packetId: z.string(),
         waitMs: z.number().int().nonnegative().optional(),
       }),
     },
-    async ({ packetId, waitMs }) => {
-      const budget = Math.min(waitMs ?? 0, 30 * 60 * 1000);
-      const started = Date.now();
-      let snapshot = await runMonitor(packetId);
-      const waitingOnMock = Boolean(process.env.AGENTSHIP_MOCK_STATES);
-      while (
-        waitingOnMock &&
-        budget > 0 &&
-        Date.now() - started < budget &&
-        snapshot.states.every((state) => !state.changed && !state.terminal)
-      ) {
-        const slice = Math.min(250, budget - (Date.now() - started));
-        if (slice <= 0) {
-          break;
-        }
-        await new Promise((resolve) => setTimeout(resolve, slice));
-        snapshot = await runMonitor(packetId);
-      }
-      return toolResult(snapshot);
-    },
+    async ({ packetId, waitMs }) => toolResult(await runMonitor(packetId, { waitMs })),
   );
 
   server.registerTool(
@@ -375,7 +356,7 @@ export function createServer(): McpServer {
     'rescue',
     {
       description:
-        'Create a child packet when every translated action is a packet edit. A binary rejection does not create a child. Set confirmCopy and confirmPrivacy only after the user agrees.',
+        'Apply a metadata, asset, or privacy rejection to a new child packet. A build or human action creates no child. The fourth attempt for the same store version returns rescue.limit. Rescue never submits. The child needs a fresh review approval of its own packet hash. Set confirmCopy and confirmPrivacy only after the user agrees.',
       inputSchema: z.object({
         packetId: z.string(),
         store,
@@ -391,7 +372,7 @@ export function createServer(): McpServer {
     'export_launch_kit',
     {
       description:
-        'Export a local Launch Kit from a sealed packet: status, before/after images, a preview GIF, and a post draft. A draft is refused and nothing is written. This does not contact a store, does not post, and does not mark the packet approved.',
+        'Export a local Launch Kit only when every targeted store is approved or released. in_review, submitted, unknown, and a sealed packet with no status return launch_kit.not_approved and write nothing. This does not contact a store, does not post, and does not mark the packet approved.',
       inputSchema: z.object({ packetId: z.string() }),
     },
     async ({ packetId }) => {

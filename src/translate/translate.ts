@@ -310,8 +310,51 @@ export function explainStoreError(input: {
     class: matched.class,
     summary: matched.summary,
     rawHash,
-    actions: matched.actions,
+    actions: matched.actions.map((action) => nameMetadataField(action, input.rawText)),
   };
+}
+
+const FIELD_PHRASES: ReadonlyArray<{ field: string; phrases: readonly string[] }> = [
+  { field: 'privacyPolicyUrl', phrases: ['privacy policy url', 'privacy policy'] },
+  { field: 'promotionalText', phrases: ['promotional text'] },
+  { field: 'shortDescription', phrases: ['short description'] },
+  { field: 'fullDescription', phrases: ['full description'] },
+  { field: 'whatsNew', phrases: ["what's new", 'whats new'] },
+  { field: 'supportUrl', phrases: ['support url'] },
+  { field: 'description', phrases: ['description'] },
+  { field: 'keywords', phrases: ['keywords', 'keyword'] },
+  { field: 'subtitle', phrases: ['subtitle'] },
+  { field: 'copyright', phrases: ['copyright'] },
+  { field: 'title', phrases: ['title'] },
+  { field: 'name', phrases: ['name'] },
+  { field: 'locale', phrases: ['locale', 'language code'] },
+];
+
+function nameMetadataField(action: TranslationAction, rawText: string): TranslationAction {
+  if (action.target !== 'metadata' || action.field) {
+    return action;
+  }
+  const field = metadataFieldMentioned(`${rawText}\n${action.instruction}`);
+  if (!field) {
+    return action;
+  }
+  return { ...action, field };
+}
+
+export function metadataFieldMentioned(text: string): string | undefined {
+  for (const entry of FIELD_PHRASES) {
+    for (const phrase of entry.phrases) {
+      if (mentionsPhrase(text, phrase)) {
+        return entry.field;
+      }
+    }
+  }
+  return undefined;
+}
+
+function mentionsPhrase(text: string, phrase: string): boolean {
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(text);
 }
 
 export function rescueAllowed(translation: Translation): boolean {
