@@ -1,6 +1,7 @@
 /**
- * Feature-graphic inset. Google describes cutoff zones without pixel insets.
- * Keeping the focal content inside the center 80% is a heuristic, not a store rule.
+ * HEURISTIC. Google describes cutoff zones and does not publish pixel insets.
+ * Caption and logo stay inside the center 80% of the feature graphic.
+ * That inset is not a store measurement.
  */
 export const FEATURE_GRAPHIC_CENTER_RATIO = 0.8;
 
