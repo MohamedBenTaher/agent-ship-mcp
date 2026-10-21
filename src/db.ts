@@ -9,14 +9,8 @@ create table if not exists projects (
   framework text not null,
   display_name text not null,
   updated_at text not null,
-  project_json text not null
-);
-create table if not exists work_items (
-  project_key text not null,
-  kind text not null,
-  payload_json text not null,
-  updated_at text not null,
-  primary key (project_key, kind)
+  project_json text not null,
+  work_json text not null default '{}'
 );
 create table if not exists packets (
   id text primary key,
@@ -83,6 +77,7 @@ export function withDb<T>(fn: (db: DatabaseSync) => T): T {
     // Mode bits are best-effort outside POSIX.
   }
   db.exec(SCHEMA);
+  migrate(db);
   try {
     return fn(db);
   } finally {
@@ -90,11 +85,153 @@ export function withDb<T>(fn: (db: DatabaseSync) => T): T {
   }
 }
 
+function migrate(db: DatabaseSync): void {
+  const projectColumns = columnNames(db, 'projects');
+  if (!projectColumns.has('work_json')) {
+    db.exec("alter table projects add column work_json text not null default '{}'");
+  }
+  if (!tableNameSet(db).has('work_items')) {
+    return;
+  }
+  db.exec('begin');
+  try {
+    foldWorkItems(db);
+    db.exec('drop table work_items');
+    db.exec('commit');
+  } catch (error) {
+    db.exec('rollback');
+    throw error;
+  }
+}
+
+function foldWorkItems(db: DatabaseSync): void {
+  const rows = db
+    .prepare('select project_key, kind, payload_json, updated_at from work_items')
+    .all() as Array<{
+    project_key: string;
+    kind: string;
+    payload_json: string;
+    updated_at: string;
+  }>;
+  const grouped = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const list = grouped.get(row.project_key) ?? [];
+    list.push(row);
+    grouped.set(row.project_key, list);
+  }
+  const select = db.prepare('select project_json, work_json from projects where project_key = ?');
+  const insert = db.prepare(
+    `insert into projects (project_key, framework, display_name, updated_at, project_json, work_json)
+     values (?, ?, ?, ?, ?, ?)`,
+  );
+  const update = db.prepare(
+    `update projects
+     set framework = ?, display_name = ?, project_json = ?, work_json = ?
+     where project_key = ?`,
+  );
+  const updateWork = db.prepare('update projects set work_json = ? where project_key = ?');
+  for (const [key, items] of grouped) {
+    const projectItem = items.find((item) => item.kind === 'project');
+    const existing = select.get(key) as { project_json: string; work_json: string } | undefined;
+    const work = existing ? parseWork(existing.work_json) : {};
+    for (const item of items) {
+      if (item.kind === 'project' || Object.hasOwn(work, item.kind)) {
+        continue;
+      }
+      work[item.kind] = JSON.parse(item.payload_json) as unknown;
+    }
+    const workJson = JSON.stringify(work);
+    const storedProject = existing ? parseProject(existing.project_json) : undefined;
+    if (!existing) {
+      const fromWork = projectItem ? parseProject(projectItem.payload_json) : undefined;
+      insert.run(
+        key,
+        fromWork?.framework ?? 'unknown',
+        fromWork?.identity.displayName ?? '',
+        projectItem?.updated_at ?? new Date().toISOString(),
+        projectItem?.payload_json ?? '{}',
+        workJson,
+      );
+      continue;
+    }
+    if (!storedProject && projectItem) {
+      const fromWork = parseProject(projectItem.payload_json);
+      update.run(
+        fromWork?.framework ?? 'unknown',
+        fromWork?.identity.displayName ?? '',
+        fromWork ? projectItem.payload_json : existing.project_json,
+        workJson,
+        key,
+      );
+      continue;
+    }
+    updateWork.run(workJson, key);
+  }
+}
+
+function columnNames(db: DatabaseSync, table: string): Set<string> {
+  const rows = db.prepare(`pragma table_info(${table})`).all() as Array<{ name: string }>;
+  return new Set(rows.map((row) => row.name));
+}
+
+function tableNameSet(db: DatabaseSync): Set<string> {
+  const rows = db.prepare("select name from sqlite_master where type = 'table'").all() as Array<{
+    name: string;
+  }>;
+  return new Set(rows.map((row) => row.name));
+}
+
+function parseWork(json: string): Record<string, unknown> {
+  const parsed = JSON.parse(json) as unknown;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {};
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function parseProject(json: string): Project | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json) as unknown;
+  } catch {
+    return undefined;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return undefined;
+  }
+  const project = parsed as Project;
+  if (project.framework !== 'react-native' && project.framework !== 'flutter') {
+    return undefined;
+  }
+  if (!project.identity || typeof project.identity.displayName !== 'string') {
+    return undefined;
+  }
+  return project;
+}
+
+function readWork(db: DatabaseSync, projectKey: string): Record<string, unknown> {
+  const row = db.prepare('select work_json from projects where project_key = ?').get(projectKey) as
+    | { work_json: string }
+    | undefined;
+  if (!row) {
+    return {};
+  }
+  return parseWork(row.work_json);
+}
+
+function ensureProjectRow(db: DatabaseSync, projectKey: string): void {
+  db.prepare(
+    `insert into projects (project_key, framework, display_name, updated_at, project_json, work_json)
+     values (?, 'unknown', '', ?, '{}', '{}')
+     on conflict(project_key) do nothing`,
+  ).run(projectKey, new Date().toISOString());
+}
+
 export function saveProjectRecord(projectKey: string, project: Project): void {
   withDb((db) => {
     db.prepare(
-      `insert into projects (project_key, framework, display_name, updated_at, project_json)
-       values (?, ?, ?, ?, ?)
+      `insert into projects (project_key, framework, display_name, updated_at, project_json, work_json)
+       values (?, ?, ?, ?, ?, '{}')
        on conflict(project_key) do update set
          framework = excluded.framework,
          display_name = excluded.display_name,
@@ -134,14 +271,22 @@ export function tableNames(): string[] {
 }
 
 export function saveWork(projectKey: string, kind: string, payload: unknown): void {
+  if (kind === 'project') {
+    const project = parseProject(JSON.stringify(payload));
+    if (project) {
+      saveProjectRecord(projectKey, project);
+    }
+    return;
+  }
   withDb((db) => {
-    db.prepare(
-      `insert into work_items (project_key, kind, payload_json, updated_at)
-       values (?, ?, ?, ?)
-       on conflict(project_key, kind) do update set
-         payload_json = excluded.payload_json,
-         updated_at = excluded.updated_at`,
-    ).run(projectKey, kind, JSON.stringify(payload), new Date().toISOString());
+    ensureProjectRow(db, projectKey);
+    const work = readWork(db, projectKey);
+    work[kind] = payload;
+    db.prepare('update projects set work_json = ?, updated_at = ? where project_key = ?').run(
+      JSON.stringify(work),
+      new Date().toISOString(),
+      projectKey,
+    );
   });
 }
 
@@ -478,13 +623,19 @@ export function listSubmitSteps(packetId: string, store?: string): StoredSubmitS
 }
 
 export function loadWork<T>(projectKey: string, kind: string): T | undefined {
+  if (kind === 'project') {
+    return withDb((db) => {
+      const row = db
+        .prepare('select project_json from projects where project_key = ?')
+        .get(projectKey) as { project_json: string } | undefined;
+      return row ? (parseProject(row.project_json) as T | undefined) : undefined;
+    });
+  }
   return withDb((db) => {
-    const row = db
-      .prepare('select payload_json from work_items where project_key = ? and kind = ?')
-      .get(projectKey, kind) as { payload_json: string } | undefined;
-    if (!row) {
+    const work = readWork(db, projectKey);
+    if (!Object.hasOwn(work, kind)) {
       return undefined;
     }
-    return JSON.parse(row.payload_json) as T;
+    return work[kind] as T;
   });
 }
