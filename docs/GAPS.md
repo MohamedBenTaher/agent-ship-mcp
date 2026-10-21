@@ -17,8 +17,8 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 
 | Status | Rows |
 | --- | --- |
-| DONE | 24 |
-| PARTIAL | 2 |
+| DONE | 25 |
+| PARTIAL | 1 |
 | MISSING | 0 |
 | NEEDS_HUMAN_BY_DESIGN | 4 |
 | **Total** | **30** |
@@ -58,7 +58,7 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 | Monitor | SPEC "Monitor"; TECHNICAL "Polling" | DONE | `waitMs` 0 is one poll. A longer wait uses ±10% jitter, 60s while a build is processing and 15min while `submitted` or `in_review`, honors `Retry-After` on 429, backs off 30s once on 5xx, and caps at 30 minutes. A packet already `released`, `rejected`, or `metadata_rejected` gets one confirming read. Unknown Play text stays `unknown`. `test/monitor-wait.test.ts`. | Play `inProgress` stays `approved` because it is the staged-rollout status (approved, not fully released). There is still no Play in-review value; an unmapped string is `unknown`. With credentials and no submit steps, monitor returns `unknown` and does not call the store. A wait without credentials does not spin. |
 | Error translator | SPEC "Error translator" | DONE | Rules live in `docs/requirements/translator-rules.json`, one fixture each, including `policy` for a ranking claim in a title. `403` is auth for the HTTP status or code, and for permission phrases. A letter that only mentions the digits 403 stays `unknown`. The first sighting of an unseen message stays `unknown`. `test/translate.test.ts`. Output never says the next submission will be approved. | — |
 | Rejection rescue | SPEC "Rejection-rescue loop" | DONE | A metadata rejection names the field and the child packet's field differs: `test/rescue.test.ts`. `INVALID_BINARY` and an `unknown` translation create no child. Three children of the store version, counted from the lineage root, then `rescue.limit`, including a later rescue of the original packet. Asset and privacy actions are applied in `src/rescue/apply.ts`. The child is a new hash with no review decision and is not submitted. | — |
-| Launch Kit | SPEC "Launch Kit" | PARTIAL | Export requires every targeted store to be `approved` or `released`: `test/launch-kit.test.ts`. `in_review`, `submitted`, `unknown`, and a sealed packet with no status write nothing. `status.md` says "Approved, not released." when every store is `approved`. Writer: `src/launch/kit.ts`. | `before-after/` copies rendered assets, not source captures beside them. `post.md` is not passed through the ranking denylist. |
+| Launch Kit | SPEC "Launch Kit" | DONE | Export requires every targeted store to be `approved` or `released`: `test/launch-kit.test.ts`. Seal stores source captures by hash. `before-after/` places each capture beside its render. `post.md` drops sentences that hit the ranking denylist. | — |
 | Local MCP server, 16 tools, SQLite, `~/.agentship` | SPEC "v1 scope"; TECHNICAL "MCP tools" (14) plus the two review tools | DONE | Registration: `src/server.ts` (`detect_project` through `export_launch_kit`, 16 `registerTool` calls). Stdio entry: `src/index.ts`. e2e drives detect → preflight → render → metadata → seal → dry-run submit → explain → monitor → Launch Kit → `open_review` for both fixtures: `scripts/e2e.ts`. Home mode `0700`: `src/home.ts:5-14`. SQLite: `src/db.ts`. | `get_packet` and `rescue` are not in the e2e script. `get_packet` is used by the Launch Kit tests. The technical recommendations still list fourteen tools; `open_review` and `record_review_decision` are the two additions. |
 | Apple review contact and demo account on the wire | SPEC "Fields the APIs can carry", "Submit" | DONE | Contact is stored in `review-contact.json` and on the manifest without the password. Live submit posts `appStoreReviewDetails` with name, email, phone, notes, and demo username. `test/review-contact.test.ts` and `test/submit-live.test.ts`. | The password stays `[redacted]`. A human pastes it in App Store Connect. The review page names that step. |
 | Apple privacy attestation after the human enters the label | SPEC "Store-difference engine" write behavior | DONE | A later `seal_packet` with `privacyAnswersEntered` sets `privacy.appleAttestation`. Submit still returns `privacy.answers.checklist` and does not write the label. After the flag the manifest and the checklist say it is an attestation the tool did not read back. `test/privacy-attestation.test.ts`. | The write endpoint stays unverified. Approval is still the existing review-decision row for the new packet hash. |
@@ -206,7 +206,7 @@ Scope: `export_launch_kit` succeeds only when every targeted store's latest stat
 
 Acceptance: The current sealed-but-unmonitored packet is refused. After a mocked status of `PENDING_DEVELOPER_RELEASE` / `approved`, the directory is written. `in_review` writes nothing.
 
-Status: DONE for the gate above. `test/launch-kit.test.ts`. The capability row stays PARTIAL because `before-after/` still copies rendered assets rather than source captures, and `post.md` is not passed through the ranking denylist.
+Status: DONE. `test/launch-kit.test.ts`. Source captures are stored on the packet and copied beside the renders. `post.md` is passed through the ranking denylist.
 
 Depends on: monitor already records status events. No store change.
 

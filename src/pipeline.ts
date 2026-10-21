@@ -165,6 +165,15 @@ export async function runRenderScreenshots(input: {
   const previous = loadWork<Asset[]>(key, 'assets') ?? [];
   const kept = previous.filter((asset) => asset.slot === 'play.feature_graphic');
   saveWork(key, 'assets', [...kept, ...rendered.assets]);
+  saveWork(
+    key,
+    'captures',
+    input.captures.map((capture) => ({
+      id: capture.id,
+      locale: capture.locale,
+      sourcePath: capture.path,
+    })),
+  );
   saveCaptions(key, input.captions, (item) => item.captureId.startsWith('feature-graphic:'));
   return rendered;
 }
@@ -255,6 +264,8 @@ export async function runSeal(input: {
   const key = projectKey(project.root);
   const drafts = loadWork<MetadataDraft[]>(key, 'drafts') ?? [];
   const assets = loadWork<Asset[]>(key, 'assets') ?? [];
+  const captures =
+    loadWork<Array<{ id: string; locale: string; sourcePath: string }>>(key, 'captures') ?? [];
   const practices = loadWork<DataPractice[]>(key, 'practices') ?? [];
   const parent = input.parentPacketId ? loadPacket(input.parentPacketId)?.manifest : undefined;
   const sealed = await sealPacket({
@@ -264,6 +275,7 @@ export async function runSeal(input: {
     locales: input.locales,
     drafts,
     assets,
+    captures,
     practices,
     confirmCopy: input.confirmCopy,
     confirmPrivacy: input.confirmPrivacy,

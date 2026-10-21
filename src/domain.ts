@@ -123,6 +123,14 @@ export type Asset = {
   captionSharedFrom?: string;
 };
 
+/** A source capture copied into the packet. `path` is relative to the packet directory. */
+export type PacketCapture = {
+  id: string;
+  locale: string;
+  path: string;
+  sha256: string;
+};
+
 export type MetadataDraft = {
   store: Store;
   locale: string;
@@ -207,6 +215,8 @@ export type PacketManifest = {
   tokensHash: string;
   metadata: Record<string, Record<string, Record<string, string>>>;
   assets: Asset[];
+  /** Source screenshots, hashed. Absent on packets sealed before captures were stored. */
+  captures?: PacketCapture[];
   review?: PacketReview;
   policyAnswers?: PolicyAnswers;
   consoleChecklist: ConsoleChecklistItem[];

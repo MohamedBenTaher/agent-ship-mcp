@@ -34,6 +34,7 @@ export type SealInput = {
   locales: string[];
   drafts: MetadataDraft[];
   assets: Asset[];
+  captures?: Array<{ id: string; locale: string; sourcePath: string }>;
   confirmCopy: boolean;
   confirmPrivacy: boolean;
   requiresLogin: boolean;
@@ -88,6 +89,7 @@ export async function sealPacket(input: SealInput): Promise<{
     ...asset,
     path: `assets/${asset.slot.replace('.', '-')}-${asset.locale}-${asset.sha256.slice(0, 8)}.png`,
   }));
+  const preparedCaptures = prepareCaptures(input.captures ?? []);
   const manifestWithoutHash: PacketManifest = {
     id: '',
     schemaVersion: 'agentship.packet.v1',
@@ -103,6 +105,12 @@ export async function sealPacket(input: SealInput): Promise<{
     tokensHash: designHash(input.project),
     metadata,
     assets: relativeAssets,
+    captures: preparedCaptures.map((capture) => ({
+      id: capture.id,
+      locale: capture.locale,
+      path: capture.path,
+      sha256: capture.sha256,
+    })),
     review: packetReview(input.reviewContact, input.demoAccount?.username),
     ...(policyAnswers ? { policyAnswers } : {}),
     consoleChecklist: buildConsoleChecklist(input.stores, policyAnswers),
@@ -127,6 +135,10 @@ export async function sealPacket(input: SealInput): Promise<{
   const manifest: PacketManifest = { ...manifestWithoutHash, id, createdAt };
   const dir = packetDir(id);
   mkdirSync(path.join(dir, 'assets'), { recursive: true });
+  mkdirSync(path.join(dir, 'captures'), { recursive: true });
+  for (const capture of preparedCaptures) {
+    copyFileSync(capture.sourcePath, path.join(dir, capture.path));
+  }
   for (const asset of input.assets) {
     const relative = relativeAssets.find(
       (item) => item.sha256 === asset.sha256 && item.slot === asset.slot,
@@ -147,6 +159,34 @@ export async function sealPacket(input: SealInput): Promise<{
     );
   }
   return { manifest, dir, findings };
+}
+
+function prepareCaptures(
+  captures: Array<{ id: string; locale: string; sourcePath: string }>,
+): Array<{ id: string; locale: string; path: string; sha256: string; sourcePath: string }> {
+  const prepared = [];
+  const seen = new Set<string>();
+  for (const capture of captures) {
+    if (seen.has(capture.id) || !existsSync(capture.sourcePath)) {
+      continue;
+    }
+    seen.add(capture.id);
+    const sha256Hex = sha256(readFileSync(capture.sourcePath));
+    const ext =
+      path
+        .extname(capture.sourcePath)
+        .replace(/[^a-z0-9]/gi, '')
+        .toLowerCase() || 'img';
+    const safe = capture.id.replace(/[^A-Za-z0-9_-]+/g, '').replace(/^-+|-+$/g, '') || 'capture';
+    prepared.push({
+      id: capture.id,
+      locale: capture.locale,
+      path: `captures/${safe}-${sha256Hex.slice(0, 8)}.${ext}`,
+      sha256: sha256Hex,
+      sourcePath: capture.sourcePath,
+    });
+  }
+  return prepared;
 }
 
 function privacyBlock(

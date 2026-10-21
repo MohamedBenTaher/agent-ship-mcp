@@ -7,9 +7,11 @@ import {
   assertNever,
   INTERNAL_STATUSES,
   type InternalStatus,
+  type PacketCapture,
   type PacketManifest,
   type Store,
 } from '../domain.js';
+import { policyHits } from '../metadata/limits.js';
 import { launchKitAllowed } from '../monitor/machine.js';
 import { containedSize } from '../render/layout.js';
 
@@ -77,19 +79,21 @@ export async function writeLaunchKit(input: {
     throw new LaunchKitRefusal(input.manifest.id, input.manifest.stage);
   }
   const identity = readIdentity(input.manifest.project);
-  const copied = planCopies(input.manifest.assets);
+  const copied = planCopies(input.manifest.assets, input.manifest.captures ?? []);
   const sources = copied.map((item) => ({
     ...item,
-    source: resolveInside(input.packetDirectory, item.asset.path),
+    source: resolveInside(input.packetDirectory, item.packetPath),
   }));
   for (const item of sources) {
     if (!existsSync(item.source)) {
       throw new Error(
-        `Packet ${input.manifest.id} is missing ${item.asset.path}. Launch Kit wrote nothing.`,
+        `Packet ${input.manifest.id} is missing ${item.packetPath}. Launch Kit wrote nothing.`,
       );
     }
   }
-  const screenshots = sources.filter((item) => isScreenshot(item.asset.slot));
+  const screenshots = sources.filter(
+    (item) => item.kind === 'render' && isScreenshot(item.asset.slot),
+  );
   const preview = await previewGif(
     screenshots.map((item) => item.source),
     identity.background,
@@ -161,13 +165,38 @@ export async function writeLaunchKit(input: {
   };
 }
 
-function planCopies(assets: Asset[]): Array<{ asset: Asset; file: string }> {
-  return assets.map((asset, index) => {
+function planCopies(
+  assets: Asset[],
+  captures: PacketCapture[],
+): Array<{ asset: Asset; file: string; packetPath: string; kind: 'source' | 'render' }> {
+  const planned = [];
+  for (const [index, asset] of assets.entries()) {
     const ordinal = String(index + 1).padStart(2, '0');
-    const capture = asset.captureIds[0] ? `-${safeSegment(asset.captureIds[0])}` : '';
-    const name = `${ordinal}-${safeSegment(asset.slot)}-${safeSegment(asset.locale)}${capture}.${extension(asset.format)}`;
-    return { asset, file: path.join('before-after', name) };
-  });
+    const captureId = asset.captureIds[0];
+    const capture = captureId ? captures.find((item) => item.id === captureId) : undefined;
+    const stem = `${ordinal}-${safeSegment(asset.slot)}-${safeSegment(asset.locale)}`;
+    if (capture) {
+      const ext =
+        path
+          .extname(capture.path)
+          .replace(/[^a-z0-9]/gi, '')
+          .toLowerCase() || 'img';
+      planned.push({
+        asset,
+        kind: 'source' as const,
+        packetPath: capture.path,
+        file: path.join('before-after', `${stem}-${safeSegment(capture.id)}-source.${ext}`),
+      });
+    }
+    const captureLabel = captureId ? `-${safeSegment(captureId)}` : '';
+    planned.push({
+      asset,
+      kind: 'render' as const,
+      packetPath: asset.path,
+      file: path.join('before-after', `${stem}${captureLabel}.${extension(asset.format)}`),
+    });
+  }
+  return planned;
 }
 
 function isScreenshot(slot: AssetSlot): boolean {
@@ -277,7 +306,7 @@ function statusMarkdown(input: {
   stateLabel: string;
   statuses: Array<{ store: string; internal: string; raw: string }>;
   exportedAt: string;
-  copies: Array<{ asset: Asset; file: string }>;
+  copies: Array<{ asset: Asset; file: string; kind: 'source' | 'render' }>;
   preview: Preview;
 }): string {
   const lines = [
@@ -308,19 +337,16 @@ function statusMarkdown(input: {
   lines.push(
     '## Before and after',
     '',
-    'Source captures are not stored on the sealed packet. These are the rendered store images in packet order. The capture id is the one recorded on the asset.',
+    'Source captures sit beside the rendered store images, in packet order. A slot with no capture id has only the render.',
     '',
   );
   if (input.copies.length === 0) {
     lines.push('No rendered assets were on the packet.', '');
   } else {
     input.copies.forEach((item, index) => {
-      const capture =
-        item.asset.captureIds.length > 0
-          ? `, capture ${item.asset.captureIds.map((id) => `\`${id}\``).join(', ')}`
-          : '';
+      const role = item.kind === 'source' ? 'source capture' : 'rendered';
       lines.push(
-        `${index + 1}. \`${item.file}\` — ${item.asset.slot}, ${item.asset.locale}${capture}`,
+        `${index + 1}. \`${item.file}\` — ${role}, ${item.asset.slot}, ${item.asset.locale}`,
       );
     });
     lines.push('');
@@ -340,7 +366,7 @@ function statusMarkdown(input: {
     '## Checklist',
     '',
     '- The listing fields above are the sealed packet copy.',
-    '- The images in before-after/ are copies of the sealed renders, in packet order.',
+    '- The images in before-after/ place each stored source capture beside its rendered store image, in packet order.',
     '- post.md is a draft for X. This tool did not post it.',
     '- This export did not contact a store and did not change the packet status.',
     '',
@@ -382,16 +408,29 @@ function postMarkdown(input: {
   stores: Store[];
 }): string {
   const title = [input.name, input.version].filter((part) => part.length > 0).join(' ');
-  const lead = postLead(title, input.label);
-  const lines = [lead, ''];
-  if (input.blurb) {
-    lines.push(input.blurb, '');
+  const lead = scrubRanking(postLead(title, input.label));
+  const blurb = scrubRanking(input.blurb);
+  const lines = [];
+  if (lead) {
+    lines.push(lead, '');
+  }
+  if (blurb) {
+    lines.push(blurb, '');
   }
   if (input.stores.length > 0) {
     lines.push(`Prepared for ${storeList(input.stores)}.`, '');
   }
   lines.push('This draft is for X. It was not posted.', '');
   return `${lines.join('\n')}\n`;
+}
+
+function scrubRanking(text: string): string {
+  const kept = text
+    .split('\n')
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !policyHits(part));
+  return kept.join(' ');
 }
 
 function postLead(title: string, label: string): string {
