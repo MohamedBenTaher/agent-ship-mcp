@@ -9,7 +9,8 @@
   },
   "files": [
     "dist",
-    "docs/requirements/snapshot.yaml"
+    "docs/requirements/snapshot.yaml",
+    "docs/requirements/translator-rules.json"
   ],
   "engines": {
     "node": ">=22.13"

@@ -1,4 +1,7 @@
-import { type Store, sha256 } from '../domain.js';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { assertNever, type Store, sha256 } from '../domain.js';
 
 export type ErrorClass =
   | 'auth'
@@ -26,261 +29,137 @@ export type Translation = {
   actions: TranslationAction[];
 };
 
-type Rule = {
-  test: (text: string, code?: string) => boolean;
+export type TranslatorRule = {
+  id: string;
   class: ErrorClass;
   summary: string;
+  codes?: string[];
+  patterns?: string[];
   actions: TranslationAction[];
+  fixture: { rawText: string; code?: string };
 };
 
-const RULES: Rule[] = [
-  {
-    test: (text, code) => code === 'INVALID_BINARY' || /INVALID_BINARY/.test(text),
-    class: 'review_rejection',
-    summary: 'The binary was rejected. Ship a new build, then point a new packet at that build id.',
-    actions: [
-      {
-        target: 'build',
-        instruction: 'Upload a new processed build. This tool does not compile the app.',
-        resubmit: false,
-      },
-    ],
-  },
-  {
-    test: (text, code) => code === 'METADATA_REJECTED' || /METADATA_REJECTED/.test(text),
-    class: 'review_rejection',
-    summary: 'The store rejected the metadata. Change the named copy and resubmit the packet.',
-    actions: [
-      {
-        target: 'metadata',
-        instruction: 'Edit the rejected field in the copy sheet and seal a child packet.',
-        resubmit: true,
-      },
-    ],
-  },
-  {
-    test: (text) => /privacy policy/i.test(text),
-    class: 'validation',
-    summary: 'The privacy policy URL is missing or unreachable.',
-    actions: [
-      {
-        target: 'metadata',
-        field: 'privacyPolicyUrl',
-        instruction: 'Put a public privacy policy URL on the packet and resubmit.',
-        resubmit: true,
-      },
-    ],
-  },
-  {
-    test: (text) => /description.{0,40}(too long|maximum|4000)/i.test(text),
-    class: 'validation',
-    summary: 'The description is over the store limit.',
-    actions: [
-      {
-        target: 'metadata',
-        field: 'description',
-        instruction: 'Shorten the description to the snapshot limit and resubmit.',
-        resubmit: true,
-      },
-    ],
-  },
-  {
-    test: (text) => /alpha|transparency|screenshot size|invalid image/i.test(text),
-    class: 'asset_spec',
-    summary: 'A screenshot or graphic failed the store file rules.',
-    actions: [
-      {
-        target: 'asset',
-        instruction: 'Re-render the slot at the snapshot size with no alpha, then resubmit.',
-        resubmit: true,
-      },
-    ],
-  },
-  {
-    test: (text) =>
-      /screenshot display type|dimensions of .{0,40}screenshot|wrong image dimension|feature graphic must be/i.test(
-        text,
-      ),
-    class: 'asset_spec',
-    summary: 'A screenshot or graphic is the wrong size for the store slot.',
-    actions: [
-      {
-        target: 'asset',
-        instruction: 'Re-render the slot at the snapshot size, then resubmit the same packet.',
-        resubmit: true,
-      },
-    ],
-  },
-  {
-    test: (text) =>
-      /REQUIRED_AGREEMENTS_MISSING|license agreement has not been accepted|agreements are missing/i.test(
-        text,
-      ),
-    class: 'precondition',
-    summary: 'App Store Connect agreements are incomplete.',
-    actions: [
-      {
-        target: 'human',
-        instruction:
-          'Accept the agreements in App Store Connect. This tool does not accept legal agreements.',
-        resubmit: false,
-      },
-    ],
-  },
-  {
-    test: (text) =>
-      /ENTITY_ERROR\.ATTRIBUTE\.(INVALID|REQUIRED)|is not a valid value for the specified attribute/i.test(
-        text,
-      ),
-    class: 'validation',
-    summary: 'App Store Connect rejected a field value.',
-    actions: [
-      {
-        target: 'metadata',
-        instruction: 'Correct the named field on the packet and resubmit.',
-        resubmit: true,
-      },
-    ],
-  },
-  {
-    test: (text) => /STATE_ERROR|ENTITY_STATE_INVALID|not in the correct state/i.test(text),
-    class: 'precondition',
-    summary: 'The App Store version is not in a state that accepts this change.',
-    actions: [
-      {
-        target: 'human',
-        instruction:
-          'Read the version state in App Store Connect. Do not create a second version for the same packet.',
-        resubmit: false,
-      },
-    ],
-  },
-  {
-    test: (text) => /CHANGES_ALREADY_IN_REVIEW|already have changes in review/i.test(text),
-    class: 'precondition',
-    summary: 'Google Play already has changes in review.',
-    actions: [
-      {
-        target: 'human',
-        instruction:
-          'Wait for the current review to finish, or cancel it in Play Console. This submit does not cancel an in-review edit.',
-        resubmit: false,
-      },
-    ],
-  },
-  {
-    test: (text) =>
-      /Package not found|applicationNotFound|The application could not be found/i.test(text),
-    class: 'precondition',
-    summary: 'Google Play has no app for this package name.',
-    actions: [
-      {
-        target: 'human',
-        instruction:
-          'Create the Play app and upload one bundle in the console before submitting again.',
-        resubmit: false,
-      },
-    ],
-  },
-  {
-    test: (text) =>
-      /version code \d+ has already been used|version code that has already been used/i.test(text),
-    class: 'validation',
-    summary: 'That Play version code is already used.',
-    actions: [
-      {
-        target: 'build',
-        instruction: 'Pass a new version code for a bundle that is not already on a track.',
-        resubmit: false,
-      },
-    ],
-  },
-  {
-    test: (text) =>
-      /upload an APK or Android App Bundle|You need to upload an APK|apkNotificationMessageKey/i.test(
-        text,
-      ),
-    class: 'precondition',
-    summary: 'Play refused the edit because the app has no bundle yet.',
-    actions: [
-      {
-        target: 'human',
-        instruction: 'Upload the first app bundle in Play Console. This tool does not compile one.',
-        resubmit: false,
-      },
-    ],
-  },
-  {
-    test: (text) => /edit has expired|This Edit has been deleted|editExpired/i.test(text),
-    class: 'transient',
-    summary: 'The Play edit expired or was discarded.',
-    actions: [
-      {
-        target: 'human',
-        instruction:
-          'Retry the same packet. Submit opens a fresh edit and stops if the console base has drifted.',
-        resubmit: false,
-      },
-    ],
-  },
-  {
-    test: (text) => /language .{0,60} is not supported|invalid language code/i.test(text),
-    class: 'validation',
-    summary: 'The store does not accept that locale.',
-    actions: [
-      {
-        target: 'metadata',
-        field: 'locale',
-        instruction: 'Remove the unsupported locale and resubmit.',
-        resubmit: true,
-      },
-    ],
-  },
-  {
-    test: (text, code) =>
-      code === '401' ||
-      code === '403' ||
-      /\b401\b|unauthorized|invalid jwt|PERMISSION_DENIED|The caller does not have permission/i.test(
-        text,
-      ),
-    class: 'auth',
-    summary: 'The store rejected the API credential.',
-    actions: [
-      {
-        target: 'human',
-        instruction:
-          'Replace the App Store Connect key or invite the Play service account. Do not send an account password.',
-        resubmit: false,
-      },
-    ],
-  },
-  {
-    test: (text, code) => code === '429' || /\b429\b|rate limit/i.test(text),
-    class: 'rate_limit',
-    summary: 'The store rate-limited the request.',
-    actions: [
-      {
-        target: 'human',
-        instruction:
-          'Retry the same packet after the Retry-After window. Do not seal a new packet.',
-        resubmit: false,
-      },
-    ],
-  },
-  {
-    test: (text, code) => code === '500' || code === '503' || /\b50[023]\b/.test(text),
-    class: 'transient',
-    summary: 'The store returned a transient error.',
-    actions: [
-      {
-        target: 'human',
-        instruction:
-          'Retry the same packet. The idempotency key keeps the retry from opening a second version.',
-        resubmit: false,
-      },
-    ],
-  },
-];
+const TARGETS = ['metadata', 'asset', 'privacy', 'build', 'human'] as const;
+
+let cached: TranslatorRule[] | undefined;
+
+export function translatorRules(): TranslatorRule[] {
+  if (!cached) {
+    cached = loadTranslatorRules();
+  }
+  return cached;
+}
+
+function rulesPath(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  return path.resolve(here, '../../docs/requirements/translator-rules.json');
+}
+
+function loadTranslatorRules(): TranslatorRule[] {
+  const parsed = JSON.parse(readFileSync(rulesPath(), 'utf8')) as unknown;
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new Error('translator-rules.json must be a non-empty array');
+  }
+  return parsed.map((item) => parseRule(item));
+}
+
+function parseRule(value: unknown): TranslatorRule {
+  const record = asRecord(value);
+  if (!record) {
+    throw new Error('translator rule must be an object');
+  }
+  const id = requiredString(record, 'id');
+  const fixture = asRecord(record.fixture);
+  const rawText = fixture ? requiredString(fixture, 'rawText') : '';
+  if (!fixture || rawText.length === 0) {
+    throw new Error(`translator rule ${id} needs a fixture rawText`);
+  }
+  const code = fixture.code;
+  return {
+    id,
+    class: knownClass(requiredString(record, 'class')),
+    summary: requiredString(record, 'summary'),
+    codes: stringList(record.codes),
+    patterns: stringList(record.patterns),
+    actions: actionList(record.actions, id),
+    fixture: {
+      rawText,
+      ...(typeof code === 'string' ? { code } : {}),
+    },
+  };
+}
+
+function knownClass(value: string): ErrorClass {
+  switch (value) {
+    case 'auth':
+    case 'precondition':
+    case 'validation':
+    case 'asset_spec':
+    case 'policy':
+    case 'review_rejection':
+    case 'rate_limit':
+    case 'transient':
+    case 'unknown':
+      return value;
+    default:
+      return assertNever(value as never, 'translator class');
+  }
+}
+
+function actionList(value: unknown, id: string): TranslationAction[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(`translator rule ${id} needs actions`);
+  }
+  return value.map((item) => {
+    const record = asRecord(item);
+    if (!record) {
+      throw new Error(`translator rule ${id} has an action that is not an object`);
+    }
+    const target = requiredString(record, 'target');
+    if (!TARGETS.includes(target as (typeof TARGETS)[number])) {
+      throw new Error(`translator rule ${id} has target ${target}`);
+    }
+    const field = record.field;
+    return {
+      target: target as TranslationAction['target'],
+      ...(typeof field === 'string' ? { field } : {}),
+      instruction: requiredString(record, 'instruction'),
+      resubmit: record.resubmit === true,
+    };
+  });
+}
+
+function stringList(value: unknown): string[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    throw new Error('translator rule codes and patterns must be string arrays');
+  }
+  return value as string[];
+}
+
+function requiredString(record: Record<string, unknown>, key: string): string {
+  const value = record[key];
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error(`translator rule is missing ${key}`);
+  }
+  return value;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+function ruleMatches(rule: TranslatorRule, text: string, code: string | undefined): boolean {
+  if (code && rule.codes?.includes(code)) {
+    return true;
+  }
+  return (rule.patterns ?? []).some((pattern) => new RegExp(pattern, 'i').test(text));
+}
 
 export function explainStoreError(input: {
   store: Store;
@@ -288,7 +167,7 @@ export function explainStoreError(input: {
   code?: string;
 }): Translation {
   const rawHash = sha256(input.rawText);
-  const matched = RULES.find((rule) => rule.test(input.rawText, input.code));
+  const matched = translatorRules().find((rule) => ruleMatches(rule, input.rawText, input.code));
   if (!matched) {
     return {
       store: input.store,

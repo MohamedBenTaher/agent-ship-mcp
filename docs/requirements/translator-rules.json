@@ -1,0 +1,334 @@
+[
+  {
+    "id": "invalid-binary",
+    "class": "review_rejection",
+    "summary": "The binary was rejected. Ship a new build, then point a new packet at that build id.",
+    "codes": ["INVALID_BINARY"],
+    "patterns": ["INVALID_BINARY"],
+    "actions": [
+      {
+        "target": "build",
+        "instruction": "Upload a new processed build. This tool does not compile the app.",
+        "resubmit": false
+      }
+    ],
+    "fixture": {
+      "rawText": "INVALID_BINARY The uploaded build is not valid.",
+      "code": "INVALID_BINARY"
+    }
+  },
+  {
+    "id": "metadata-rejected",
+    "class": "review_rejection",
+    "summary": "The store rejected the metadata. Change the named copy and resubmit the packet.",
+    "codes": ["METADATA_REJECTED"],
+    "patterns": ["METADATA_REJECTED"],
+    "actions": [
+      {
+        "target": "metadata",
+        "instruction": "Edit the rejected field in the copy sheet and seal a child packet.",
+        "resubmit": true
+      }
+    ],
+    "fixture": {
+      "rawText": "METADATA_REJECTED Please shorten the subtitle."
+    }
+  },
+  {
+    "id": "ranking-claim",
+    "class": "policy",
+    "summary": "The title uses a ranking claim from the metadata denylist.",
+    "patterns": ["ranking claim"],
+    "actions": [
+      {
+        "target": "metadata",
+        "field": "title",
+        "instruction": "Remove the ranking claim from the title and resubmit the packet.",
+        "resubmit": true
+      }
+    ],
+    "fixture": {
+      "rawText": "The title uses a ranking claim (Best)."
+    }
+  },
+  {
+    "id": "privacy-policy",
+    "class": "validation",
+    "summary": "The privacy policy URL is missing or unreachable.",
+    "patterns": ["privacy policy"],
+    "actions": [
+      {
+        "target": "metadata",
+        "field": "privacyPolicyUrl",
+        "instruction": "Put a public privacy policy URL on the packet and resubmit.",
+        "resubmit": true
+      }
+    ],
+    "fixture": {
+      "rawText": "The privacy policy URL could not be reached."
+    }
+  },
+  {
+    "id": "description-limit",
+    "class": "validation",
+    "summary": "The description is over the store limit.",
+    "patterns": ["description.{0,40}(too long|maximum|4000)"],
+    "actions": [
+      {
+        "target": "metadata",
+        "field": "description",
+        "instruction": "Shorten the description to the snapshot limit and resubmit.",
+        "resubmit": true
+      }
+    ],
+    "fixture": {
+      "rawText": "The description is too long. Maximum is 4000 characters."
+    }
+  },
+  {
+    "id": "image-alpha",
+    "class": "asset_spec",
+    "summary": "A screenshot or graphic failed the store file rules.",
+    "patterns": ["alpha|transparency|screenshot size|invalid image"],
+    "actions": [
+      {
+        "target": "asset",
+        "instruction": "Re-render the slot at the snapshot size with no alpha, then resubmit.",
+        "resubmit": true
+      }
+    ],
+    "fixture": {
+      "rawText": "Screenshot has an alpha channel."
+    }
+  },
+  {
+    "id": "image-dimensions",
+    "class": "asset_spec",
+    "summary": "A screenshot or graphic is the wrong size for the store slot.",
+    "patterns": [
+      "screenshot display type|dimensions of .{0,40}screenshot|wrong image dimension|feature graphic must be"
+    ],
+    "actions": [
+      {
+        "target": "asset",
+        "instruction": "Re-render the slot at the snapshot size, then resubmit the same packet.",
+        "resubmit": true
+      }
+    ],
+    "fixture": {
+      "rawText": "The dimensions of the screenshot are wrong."
+    }
+  },
+  {
+    "id": "agreements",
+    "class": "precondition",
+    "summary": "App Store Connect agreements are incomplete.",
+    "patterns": [
+      "REQUIRED_AGREEMENTS_MISSING|license agreement has not been accepted|agreements are missing"
+    ],
+    "actions": [
+      {
+        "target": "human",
+        "instruction": "Accept the agreements in App Store Connect. This tool does not accept legal agreements.",
+        "resubmit": false
+      }
+    ],
+    "fixture": {
+      "rawText": "FORBIDDEN.REQUIRED_AGREEMENTS_MISSING The latest agreement has not been accepted."
+    }
+  },
+  {
+    "id": "attribute-invalid",
+    "class": "validation",
+    "summary": "App Store Connect rejected a field value.",
+    "patterns": [
+      "ENTITY_ERROR\\.ATTRIBUTE\\.(INVALID|REQUIRED)|is not a valid value for the specified attribute"
+    ],
+    "actions": [
+      {
+        "target": "metadata",
+        "instruction": "Correct the named field on the packet and resubmit.",
+        "resubmit": true
+      }
+    ],
+    "fixture": {
+      "rawText": "ENTITY_ERROR.ATTRIBUTE.INVALID The name is not a valid value for the specified attribute."
+    }
+  },
+  {
+    "id": "version-state",
+    "class": "precondition",
+    "summary": "The App Store version is not in a state that accepts this change.",
+    "patterns": ["STATE_ERROR|ENTITY_STATE_INVALID|not in the correct state"],
+    "actions": [
+      {
+        "target": "human",
+        "instruction": "Read the version state in App Store Connect. Do not create a second version for the same packet.",
+        "resubmit": false
+      }
+    ],
+    "fixture": {
+      "rawText": "STATE_ERROR The version is not in the correct state."
+    }
+  },
+  {
+    "id": "changes-in-review",
+    "class": "precondition",
+    "summary": "Google Play already has changes in review.",
+    "patterns": ["CHANGES_ALREADY_IN_REVIEW|already have changes in review"],
+    "actions": [
+      {
+        "target": "human",
+        "instruction": "Wait for the current review to finish, or cancel it in Play Console. This submit does not cancel an in-review edit.",
+        "resubmit": false
+      }
+    ],
+    "fixture": {
+      "rawText": "You already have changes in review. Cancel this review or wait for it to complete before you try again.",
+      "code": "400"
+    }
+  },
+  {
+    "id": "play-app-missing",
+    "class": "precondition",
+    "summary": "Google Play has no app for this package name.",
+    "patterns": ["Package not found|applicationNotFound|The application could not be found"],
+    "actions": [
+      {
+        "target": "human",
+        "instruction": "Create the Play app and upload one bundle in the console before submitting again.",
+        "resubmit": false
+      }
+    ],
+    "fixture": {
+      "rawText": "The application could not be found."
+    }
+  },
+  {
+    "id": "version-code-used",
+    "class": "validation",
+    "summary": "That Play version code is already used.",
+    "patterns": ["version code \\d+ has already been used|version code that has already been used"],
+    "actions": [
+      {
+        "target": "build",
+        "instruction": "Pass a new version code for a bundle that is not already on a track.",
+        "resubmit": false
+      }
+    ],
+    "fixture": {
+      "rawText": "version code 12 has already been used"
+    }
+  },
+  {
+    "id": "play-bundle-missing",
+    "class": "precondition",
+    "summary": "Play refused the edit because the app has no bundle yet.",
+    "patterns": ["upload an APK or Android App Bundle|You need to upload an APK|apkNotificationMessageKey"],
+    "actions": [
+      {
+        "target": "human",
+        "instruction": "Upload the first app bundle in Play Console. This tool does not compile one.",
+        "resubmit": false
+      }
+    ],
+    "fixture": {
+      "rawText": "You need to upload an APK or Android App Bundle."
+    }
+  },
+  {
+    "id": "edit-expired",
+    "class": "transient",
+    "summary": "The Play edit expired or was discarded.",
+    "patterns": ["edit has expired|This Edit has been deleted|editExpired"],
+    "actions": [
+      {
+        "target": "human",
+        "instruction": "Retry the same packet. Submit opens a fresh edit and stops if the console base has drifted.",
+        "resubmit": false
+      }
+    ],
+    "fixture": {
+      "rawText": "This Edit has been deleted."
+    }
+  },
+  {
+    "id": "locale-unsupported",
+    "class": "validation",
+    "summary": "The store does not accept that locale.",
+    "patterns": ["language .{0,60} is not supported|invalid language code"],
+    "actions": [
+      {
+        "target": "metadata",
+        "field": "locale",
+        "instruction": "Remove the unsupported locale and resubmit.",
+        "resubmit": true
+      }
+    ],
+    "fixture": {
+      "rawText": "The language ja-ZZ is not supported."
+    }
+  },
+  {
+    "id": "auth",
+    "class": "auth",
+    "summary": "The store rejected the API credential.",
+    "codes": ["401", "403"],
+    "patterns": [
+      "\\b401\\b",
+      "unauthorized",
+      "invalid jwt",
+      "PERMISSION_DENIED",
+      "The caller does not have permission",
+      "^(?:HTTP/1\\.[01]\\s+)?403(?:\\s|$)",
+      "^status:\\s*403\\b"
+    ],
+    "actions": [
+      {
+        "target": "human",
+        "instruction": "Replace the App Store Connect key or invite the Play service account. Do not send an account password.",
+        "resubmit": false
+      }
+    ],
+    "fixture": {
+      "rawText": "The caller does not have permission",
+      "code": "403"
+    }
+  },
+  {
+    "id": "rate-limit",
+    "class": "rate_limit",
+    "summary": "The store rate-limited the request.",
+    "codes": ["429"],
+    "patterns": ["\\b429\\b", "rate limit"],
+    "actions": [
+      {
+        "target": "human",
+        "instruction": "Retry the same packet after the Retry-After window. Do not seal a new packet.",
+        "resubmit": false
+      }
+    ],
+    "fixture": {
+      "rawText": "rate limit exceeded",
+      "code": "429"
+    }
+  },
+  {
+    "id": "transient",
+    "class": "transient",
+    "summary": "The store returned a transient error.",
+    "codes": ["500", "503"],
+    "patterns": ["\\b50[023]\\b"],
+    "actions": [
+      {
+        "target": "human",
+        "instruction": "Retry the same packet. The idempotency key keeps the retry from opening a second version.",
+        "resubmit": false
+      }
+    ],
+    "fixture": {
+      "rawText": "upstream failed",
+      "code": "500"
+    }
+  }
+]
