@@ -167,7 +167,8 @@ The full boundary is in [the spec](docs/SPEC.md#anti-jobs) and [decisions](DECIS
 
 | Path | What it decides |
 | --- | --- |
-| [src/](src/) | The MCP server. |
+| [src/server.ts](src/server.ts) | MCP registration only. |
+| [src/tools/](src/tools/) | One file per tool. The schema sits next to the handler. |
 | [fixtures/](fixtures/) | React Native and Flutter projects used by the tests. |
 | [docs/SPEC.md](docs/SPEC.md) | Product contract. Features, gates, v1 scope, anti-jobs. |
 | [docs/TECHNICAL_RECOMMENDATIONS.md](docs/TECHNICAL_RECOMMENDATIONS.md) | Stack, MCP tools, data model, milestones. |

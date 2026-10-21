@@ -12,7 +12,7 @@ Both React Native and Flutter adapters write the same `Project`. Fixtures live i
 
 ## Tools
 
-Sixteen tools are registered. Fourteen match the technical recommendations. `open_review` and `record_review_decision` are the local pre-submission review gate.
+Sixteen tools are registered from `src/server.ts`. Each tool's input schema and handler live in `src/tools/<tool>.ts`. Fourteen match the technical recommendations. `open_review` and `record_review_decision` are the local pre-submission review gate.
 
 | Tool | v1 |
 | --- | --- |
