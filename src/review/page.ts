@@ -17,10 +17,6 @@ import { playCsvIsImportable } from '../privacy/project.js';
 import { loadSnapshot } from '../snapshot.js';
 import { packetContentHash } from './decision.js';
 
-// Images are packet-relative paths, not base64. review.html sits beside assets/,
-// so a file:// open still shows them and the page stays small. The page cannot
-// write an approval; record_review_decision does that.
-
 const APPLE_FIELDS: Array<{ label: string; keys: string[] }> = [
   { label: 'Name', keys: ['name'] },
   { label: 'Subtitle', keys: ['subtitle'] },

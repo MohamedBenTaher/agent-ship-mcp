@@ -86,11 +86,10 @@ export function withDb<T>(fn: (db: DatabaseSync) => T): T {
 }
 
 function migrate(db: DatabaseSync): void {
-  const projectColumns = columnNames(db, 'projects');
-  if (!projectColumns.has('work_json')) {
+  if (!projectColumnNames(db).has('work_json')) {
     db.exec("alter table projects add column work_json text not null default '{}'");
   }
-  if (!tableNameSet(db).has('work_items')) {
+  if (!tableNameList(db).includes('work_items')) {
     return;
   }
   db.exec('begin');
@@ -169,16 +168,16 @@ function foldWorkItems(db: DatabaseSync): void {
   }
 }
 
-function columnNames(db: DatabaseSync, table: string): Set<string> {
-  const rows = db.prepare(`pragma table_info(${table})`).all() as Array<{ name: string }>;
+function projectColumnNames(db: DatabaseSync): Set<string> {
+  const rows = db.prepare('pragma table_info(projects)').all() as Array<{ name: string }>;
   return new Set(rows.map((row) => row.name));
 }
 
-function tableNameSet(db: DatabaseSync): Set<string> {
+function tableNameList(db: DatabaseSync): string[] {
   const rows = db.prepare("select name from sqlite_master where type = 'table'").all() as Array<{
     name: string;
   }>;
-  return new Set(rows.map((row) => row.name));
+  return rows.map((row) => row.name);
 }
 
 function parseWork(json: string): Record<string, unknown> {
@@ -262,22 +261,10 @@ export function loadProjectRecord(
 }
 
 export function tableNames(): string[] {
-  return withDb((db) => {
-    const rows = db.prepare("select name from sqlite_master where type = 'table'").all() as Array<{
-      name: string;
-    }>;
-    return rows.map((row) => row.name);
-  });
+  return withDb(tableNameList);
 }
 
 export function saveWork(projectKey: string, kind: string, payload: unknown): void {
-  if (kind === 'project') {
-    const project = parseProject(JSON.stringify(payload));
-    if (project) {
-      saveProjectRecord(projectKey, project);
-    }
-    return;
-  }
   withDb((db) => {
     ensureProjectRow(db, projectKey);
     const work = readWork(db, projectKey);
@@ -351,7 +338,6 @@ export function lineageRoot(packetId: string): string {
   });
 }
 
-/** Descendants of a packet, including grandchildren. The packet itself is not counted. */
 export function countDescendants(packetId: string): number {
   return withDb((db) => {
     const select = db.prepare('select id from packets where parent_id = ?');
@@ -372,10 +358,6 @@ export function countDescendants(packetId: string): number {
     }
     return count;
   });
-}
-
-export function countChildren(packetId: string): number {
-  return countDescendants(packetId);
 }
 
 export function saveAttempt(input: {

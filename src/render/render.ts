@@ -70,7 +70,7 @@ export async function renderScreenshots(input: {
       size: pair(snapshot.implementation_choices.play_phone_screenshot_px, 'play phone'),
     });
   }
-  const pending: Array<Promise<Asset & { findings: Finding[] }>> = [];
+  const pending: Array<Promise<{ asset: Asset; findings: Finding[] }>> = [];
   for (const capture of input.captures) {
     const captionLocale = capture.captionSharedFrom ?? capture.locale;
     const caption = input.captions.find(
@@ -107,7 +107,7 @@ export async function renderScreenshots(input: {
   const [rendered, icon] = await Promise.all([Promise.all(pending), iconPromise]);
   for (const item of rendered) {
     findings.push(...item.findings);
-    assets.push(stripFindings(item));
+    assets.push(item.asset);
   }
   if (input.stores.includes('google') && input.project.platforms.includes('android')) {
     const target = snapshot.implementation_choices.play_phone_screenshot_count_target;
@@ -132,21 +132,6 @@ export async function renderScreenshots(input: {
   return { assets, findings };
 }
 
-function stripFindings(item: Asset & { findings: Finding[] }): Asset {
-  return {
-    slot: item.slot,
-    locale: item.locale,
-    path: item.path,
-    sha256: item.sha256,
-    width: item.width,
-    height: item.height,
-    format: item.format,
-    hasAlpha: item.hasAlpha,
-    captureIds: item.captureIds,
-    ...(item.captionSharedFrom ? { captionSharedFrom: item.captionSharedFrom } : {}),
-  };
-}
-
 async function renderSlot(input: {
   project: Project;
   capture: CaptureInput;
@@ -154,7 +139,7 @@ async function renderSlot(input: {
   slot: AssetSlot;
   size: [number, number];
   outputDir: string;
-}): Promise<Asset & { findings: Finding[] }> {
+}): Promise<{ asset: Asset; findings: Finding[] }> {
   const rendered = await renderFramed({
     tokens: input.project.design,
     capturePath: input.capture.path,
@@ -169,19 +154,22 @@ async function renderSlot(input: {
     ),
   });
   return {
-    slot: input.slot,
-    locale: input.capture.locale,
-    path: rendered.path,
-    sha256: sha256(readFileSync(rendered.path)),
-    width: rendered.width,
-    height: rendered.height,
-    format: 'png',
-    hasAlpha: rendered.hasAlpha,
-    captureIds: [input.capture.id],
-    ...(input.capture.captionSharedFrom && input.capture.captionSharedFrom !== input.capture.locale
-      ? { captionSharedFrom: input.capture.captionSharedFrom }
-      : {}),
     findings: rendered.findings,
+    asset: {
+      slot: input.slot,
+      locale: input.capture.locale,
+      path: rendered.path,
+      sha256: sha256(readFileSync(rendered.path)),
+      width: rendered.width,
+      height: rendered.height,
+      format: 'png',
+      hasAlpha: rendered.hasAlpha,
+      captureIds: [input.capture.id],
+      ...(input.capture.captionSharedFrom &&
+      input.capture.captionSharedFrom !== input.capture.locale
+        ? { captionSharedFrom: input.capture.captionSharedFrom }
+        : {}),
+    },
   };
 }
 
