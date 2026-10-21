@@ -1,7 +1,9 @@
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Readable, type Stream } from 'node:stream';
+import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/client/stdio';
@@ -10,6 +12,7 @@ import { loadSnapshot, pair } from '../src/snapshot.js';
 import { stageFixture, writeCapture } from '../test/helpers.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const missingBuildMessage = 'dist/index.js is missing. Run the build first.';
 
 type ToolText = { type: 'text'; text: string };
 
@@ -307,6 +310,25 @@ async function assertReviewPage(
   return { path: reviewPath, url: reviewUrl };
 }
 
+function isConnectionClosed(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes('Connection closed');
+}
+
+async function drainStderr(stream: Stream | null | undefined): Promise<void> {
+  if (!(stream instanceof Readable) || stream.readableEnded) {
+    return;
+  }
+  await Promise.race([
+    new Promise<void>((resolve) => {
+      stream.once('end', resolve);
+      stream.once('close', resolve);
+      stream.once('error', resolve);
+    }),
+    setTimeout(200),
+  ]);
+}
+
 function summarizeFindings(value: unknown): { blockers: string[]; warnings: string[] } {
   const findings = (value as Array<{ id: string; severity: string }>) ?? [];
   return {
@@ -316,10 +338,14 @@ function summarizeFindings(value: unknown): { blockers: string[]; warnings: stri
 }
 
 async function main(): Promise<void> {
+  const server = path.join(repo, 'dist', 'index.js');
+  if (!existsSync(server)) {
+    throw new Error(missingBuildMessage);
+  }
   const home = await mkdtemp(path.join(tmpdir(), 'agentship-e2e-'));
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: ['--disable-warning=ExperimentalWarning', path.join(repo, 'dist', 'index.js')],
+    args: ['--disable-warning=ExperimentalWarning', server],
     cwd: repo,
     env: {
       ...getDefaultEnvironment(),
@@ -329,7 +355,8 @@ async function main(): Promise<void> {
     stderr: 'pipe',
   });
   let stderr = '';
-  transport.stderr?.on('data', (chunk: Buffer) => {
+  const stderrStream = transport.stderr;
+  stderrStream?.on('data', (chunk: Buffer) => {
     stderr += chunk.toString();
   });
   const client = new Client({ name: 'agentship-e2e', version: '0.1.0' });
@@ -377,6 +404,15 @@ async function main(): Promise<void> {
       stderr: stderr.trim(),
     };
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  } catch (error) {
+    if (isConnectionClosed(error)) {
+      await drainStderr(stderrStream);
+      const captured = stderr.trim();
+      if (captured) {
+        process.stderr.write(`${captured}\n`);
+      }
+    }
+    throw error;
   } finally {
     await client.close();
     await rm(home, { recursive: true, force: true });
@@ -384,6 +420,10 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
+  if (error instanceof Error && error.message === missingBuildMessage) {
+    process.stderr.write(`${missingBuildMessage}\n`);
+    process.exit(1);
+  }
   const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
   process.stderr.write(`${message}\n`);
   process.exit(1);
