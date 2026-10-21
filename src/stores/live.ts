@@ -17,6 +17,7 @@ import {
 import { exchangePlayToken, loadServiceAccount, signAppleJwt, signPlayAssertion } from './jwt.js';
 import { submitPlay } from './play-submit.js';
 import { pollApple, pollPlay } from './poll.js';
+import { type ReconcileKind, reconcileInFlight } from './reconcile.js';
 import { type ExecutedStep, loadBook, type ManualStep, recall, remoteIdsFrom } from './steps.js';
 
 export type { ExecutedStep, ManualStep };
@@ -41,6 +42,16 @@ export type LiveSubmitResult = {
   executed: ExecutedStep[];
   raw: string;
 };
+
+export async function reconcileAmbiguousAttempt(input: {
+  manifest: PacketManifest;
+  store: Store;
+  http: HttpClient;
+  requestHash: string;
+}): Promise<ReconcileKind> {
+  const http = await authorizedClient(input.store, input.http, collectSecrets(input.store));
+  return reconcileInFlight({ ...input, http });
+}
 
 export async function runLiveStore(input: LiveSubmitRequest): Promise<LiveSubmitResult> {
   const now = input.now ?? (() => new Date());

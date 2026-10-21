@@ -166,7 +166,25 @@ describe('export_launch_kit', () => {
     assert.equal(JSON.stringify(onDisk).includes(root), false);
 
     const pngs = result.files.filter((file) => file.includes(`${path.sep}before-after${path.sep}`));
-    assert.equal(pngs.length, sealed.manifest.assets.length);
+    const sourcePngs = pngs.filter((file) => path.basename(file).includes('-source.'));
+    const renderedPngs = pngs.filter((file) => !path.basename(file).includes('-source.'));
+    assert.equal(renderedPngs.length, sealed.manifest.assets.length);
+    assert.equal(
+      sourcePngs.length,
+      sealed.manifest.assets.filter((asset) => asset.captureIds.length > 0).length,
+    );
+    const listed = sealed.manifest.captures?.find((capture) => capture.id === 'list');
+    assert.ok(listed);
+    assert.equal(JSON.stringify(sealed.manifest).includes(captures), false);
+    const sourceFile = sourcePngs.find((file) => path.basename(file).includes('list'));
+    assert.ok(sourceFile);
+    assert.ok(readFileSync(sourceFile).equals(readFileSync(path.join(sealed.dir, listed.path))));
+    const renderedFile = renderedPngs.find(
+      (file) =>
+        path.basename(file).includes('list') && path.basename(file).includes('apple-iphone'),
+    );
+    assert.ok(renderedFile);
+    assert.equal(readFileSync(sourceFile).equals(readFileSync(renderedFile)), false);
     assert.equal(
       pngs.some((file) => path.basename(file).includes('play-feature_graphic')),
       true,
@@ -181,6 +199,8 @@ describe('export_launch_kit', () => {
     assert.match(status, /15 MB/);
     assert.match(status, /## Listing/);
     assert.match(status, /## Checklist/);
+    assert.match(status, /source capture/);
+    assert.equal(status.includes('not stored'), false);
     assert.match(status, /^- State: Approved, not released\./m);
 
     const post = readFileSync(path.join(result.dir, 'post.md'), 'utf8');
@@ -217,6 +237,31 @@ describe('export_launch_kit', () => {
     assert.equal(oneFrame.manifest.omitted[0]?.path, 'preview.gif');
     const omittedStatus = readFileSync(path.join(oneFrame.dir, 'status.md'), 'utf8');
     assert.match(omittedStatus, /fewer than two screenshot frames/);
+    const ranked = structuredClone(sealed.manifest);
+    for (const store of ['apple', 'google'] as const) {
+      const fields = ranked.metadata[store]?.['en-US'];
+      if (!fields) {
+        continue;
+      }
+      fields.description = 'The best list of what the household needs.';
+      if (fields.fullDescription !== undefined) {
+        fields.fullDescription = 'The best list of what the household needs.';
+      }
+      if (fields.shortDescription !== undefined) {
+        fields.shortDescription = 'The best list.';
+      }
+    }
+    const drafted = await writeLaunchKit({
+      manifest: ranked,
+      status: [
+        { store: 'apple', internal: 'approved', raw: 'PENDING_DEVELOPER_RELEASE' },
+        { store: 'google', internal: 'approved', raw: 'inProgress' },
+      ],
+      packetDirectory: sealed.dir,
+    });
+    const rankedPost = readFileSync(path.join(drafted.dir, 'post.md'), 'utf8');
+    assert.equal(/\bbest\b/i.test(rankedPost), false);
+    assert.match(rankedPost, /It was not posted/);
   });
 
   it('refuses a draft packet and writes nothing', async () => {

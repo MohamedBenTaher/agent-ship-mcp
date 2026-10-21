@@ -5,10 +5,12 @@ import {
   latestStatuses,
   lineageRoot,
   listSubmitSteps,
+  loadAttempt,
   loadPacket,
   loadWork,
   saveAttempt,
   savePacket,
+  saveProjectRecord,
   saveWork,
   statusCount,
 } from './db.js';
@@ -55,7 +57,13 @@ import {
 import { writeReviewPage } from './review/page.js';
 import { appleCredsFromEnv, planFor, playCredsFromEnv, requestHash } from './stores/clients.js';
 import { fetchHttpClient, type HttpClient } from './stores/http.js';
-import { type ExecutedStep, pollLiveStore, runLiveStore } from './stores/live.js';
+import {
+  type ExecutedStep,
+  pollLiveStore,
+  reconcileAmbiguousAttempt,
+  runLiveStore,
+} from './stores/live.js';
+import { liveRequestHash } from './stores/reconcile.js';
 import { explainStoreError, rescueAllowed, type Translation } from './translate/translate.js';
 
 /** Three child packets for one store version. The next rescue returns rescue.limit. */
@@ -104,6 +112,7 @@ export async function detectProject(projectRoot: string): Promise<{
   findings.push(...read.findings, ...design.findings);
   const key = projectKey(project.root);
   saveWork(key, 'project', project);
+  saveProjectRecord(key, project);
   return { candidates: [{ root: project.root, framework }], chosen: project, findings };
 }
 
@@ -114,7 +123,9 @@ export async function extractProjectDesign(
   const project = await requireProject(projectRoot);
   const design = await extractDesign(project, backgroundPath);
   const next = { ...project, design: design.tokens };
-  saveWork(projectKey(project.root), 'project', next);
+  const key = projectKey(project.root);
+  saveWork(key, 'project', next);
+  saveProjectRecord(key, next);
   return design;
 }
 
@@ -127,12 +138,14 @@ export async function runPreflight(input: {
   const key = projectKey(project.root);
   const drafts = loadWork<MetadataDraft[]>(key, 'drafts');
   const assets = loadWork<Asset[]>(key, 'assets');
+  const captions = loadWork<CaptionInput[]>(key, 'captions');
   return preflight({
     project,
     stores: input.stores,
     locales: input.locales,
     drafts,
     assets,
+    captions,
   });
 }
 
@@ -152,6 +165,16 @@ export async function runRenderScreenshots(input: {
   const previous = loadWork<Asset[]>(key, 'assets') ?? [];
   const kept = previous.filter((asset) => asset.slot === 'play.feature_graphic');
   saveWork(key, 'assets', [...kept, ...rendered.assets]);
+  saveWork(
+    key,
+    'captures',
+    input.captures.map((capture) => ({
+      id: capture.id,
+      locale: capture.locale,
+      sourcePath: capture.path,
+    })),
+  );
+  saveCaptions(key, input.captions, (item) => item.captureId.startsWith('feature-graphic:'));
   return rendered;
 }
 
@@ -171,7 +194,23 @@ export async function runRenderFeature(input: {
   const previous = loadWork<Asset[]>(key, 'assets') ?? [];
   const kept = previous.filter((asset) => asset.slot !== 'play.feature_graphic');
   saveWork(key, 'assets', rendered.asset ? [...kept, rendered.asset] : kept);
+  const featureCaption = {
+    captureId: `feature-graphic:${input.locale}`,
+    locale: input.locale,
+    headline: input.headline,
+    subhead: input.subhead ?? '',
+  };
+  saveCaptions(key, [featureCaption], (item) => item.captureId !== featureCaption.captureId);
   return rendered;
+}
+
+function saveCaptions(
+  key: string,
+  next: CaptionInput[],
+  keep: (item: CaptionInput) => boolean,
+): void {
+  const previous = loadWork<CaptionInput[]>(key, 'captions') ?? [];
+  saveWork(key, 'captions', [...previous.filter(keep), ...next]);
 }
 
 export async function runBuildMetadata(input: {
@@ -225,6 +264,8 @@ export async function runSeal(input: {
   const key = projectKey(project.root);
   const drafts = loadWork<MetadataDraft[]>(key, 'drafts') ?? [];
   const assets = loadWork<Asset[]>(key, 'assets') ?? [];
+  const captures =
+    loadWork<Array<{ id: string; locale: string; sourcePath: string }>>(key, 'captures') ?? [];
   const practices = loadWork<DataPractice[]>(key, 'practices') ?? [];
   const parent = input.parentPacketId ? loadPacket(input.parentPacketId)?.manifest : undefined;
   const sealed = await sealPacket({
@@ -234,6 +275,7 @@ export async function runSeal(input: {
     locales: input.locales,
     drafts,
     assets,
+    captures,
     practices,
     confirmCopy: input.confirmCopy,
     confirmPrivacy: input.confirmPrivacy,
@@ -287,7 +329,12 @@ export async function runSubmit(input: {
   const gap = approvalGap(loaded.manifest);
   const results = [];
   for (const store of input.stores) {
-    const plan = planFor(loaded.manifest, store);
+    const plan = planFor(loaded.manifest, store, {
+      release: input.release,
+      playVersionCode: input.playVersionCode,
+      playTrack: input.playTrack,
+      playBundlePath: input.playBundlePath,
+    });
     const key = input.dryRun ? `${input.packetId}:${store}:dry` : `${input.packetId}:${store}`;
     const manualSteps = manualStepsFor(loaded.manifest, store, plan.credentials);
     let status: InternalStatus = 'needs_human';
@@ -319,40 +366,64 @@ export async function runSubmit(input: {
             : 'Set AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH. No Google account password is accepted.',
       });
     } else if (live) {
-      saveAttempt({
-        key,
-        packetId: input.packetId,
-        store,
-        dryRun: false,
-        status: 'submitting',
-        requestHash: requestHash(plan),
-        responseHash: sha256('submitting'),
-        remoteIds: {},
-      });
-      const result = await runLiveStore({
-        manifest: loaded.manifest,
-        store,
-        http: input.http ?? fetchHttpClient(),
-        now: input.now,
-        release: input.release,
-        buildId: input.buildId,
-        playVersionCode: input.playVersionCode,
-        playTrack: input.playTrack,
-        playBundlePath: input.playBundlePath,
-        playDataSafetyFiled: input.playDataSafetyFiled,
-      });
-      status = result.status;
-      executed = result.executed;
-      remoteIds = result.remoteIds;
-      manualSteps.unshift(...result.manualSteps);
+      const http = input.http ?? fetchHttpClient();
+      const intended = liveRequestHash(loaded.manifest, store);
+      const prior = loadAttempt(key);
+      const ambiguous = prior?.status === 'submitting' && Object.keys(prior.remoteIds).length === 0;
+      const reconciled = ambiguous
+        ? await reconcileAmbiguousAttempt({
+            manifest: loaded.manifest,
+            store,
+            http,
+            requestHash: prior.requestHash ?? intended,
+          })
+        : 'absent';
+      if (reconciled === 'drift') {
+        status = 'needs_human';
+        manualSteps.unshift({
+          title: 'submit.drift',
+          detail:
+            store === 'apple'
+              ? 'An in-flight App Store version was found and its body does not match this packet. No second version was created.'
+              : 'An in-flight Play edit was found and its listings do not match this packet. No new edit was opened.',
+        });
+      } else {
+        saveAttempt({
+          key,
+          packetId: input.packetId,
+          store,
+          dryRun: false,
+          status: 'submitting',
+          requestHash: prior?.requestHash ?? intended,
+          responseHash: sha256('submitting'),
+          remoteIds: {},
+        });
+        const result = await runLiveStore({
+          manifest: loaded.manifest,
+          store,
+          http,
+          now: input.now,
+          release: input.release,
+          buildId: input.buildId,
+          playVersionCode: input.playVersionCode,
+          playTrack: input.playTrack,
+          playBundlePath: input.playBundlePath,
+          playDataSafetyFiled: input.playDataSafetyFiled,
+        });
+        status = result.status;
+        executed = result.executed;
+        remoteIds = result.remoteIds;
+        manualSteps.unshift(...result.manualSteps);
+      }
     }
+    const storedRequestHash = live ? liveRequestHash(loaded.manifest, store) : requestHash(plan);
     saveAttempt({
       key,
       packetId: input.packetId,
       store,
       dryRun: input.dryRun || !input.confirmSubmit,
       status,
-      requestHash: requestHash(plan),
+      requestHash: storedRequestHash,
       responseHash: sha256(`${status}:${JSON.stringify(remoteIds)}`),
       remoteIds,
     });

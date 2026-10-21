@@ -804,3 +804,166 @@ data_type_map:
       status: unverified
       note: Apple's fetched privacy labels have no installed-apps type.
       google: { category: App activity, label: Installed apps }
+
+# Rows the store-difference engine projects. A new field is a row here, not a
+# branch in a screen. write=api only where this snapshot already has a verified
+# write. write=checklist is a person. write=none means that store has no field.
+# Do not add a write path that the fetched pages did not document.
+store_projection:
+  rows:
+    - id: phone_screenshots
+      area: asset
+      field: Phone screenshots
+      apple: At least 1, up to 10, per device size. No alpha.
+      google: At least 2 to publish, up to 8, per device type. No alpha.
+      write: api
+    - id: ipad_screenshots
+      area: asset
+      field: iPad screenshots
+      apple: 13-inch set when the app supports iPad.
+      google: Tablet screenshots are out of v1.
+      write: api
+    - id: feature_graphic
+      area: asset
+      field: Feature graphic
+      apple: No feature graphic. The first screenshot is the lead image.
+      google: 1024×500, required to publish.
+      write: api
+    - id: play_icon
+      area: asset
+      field: Store icon
+      apple: Marketing icon spec is unverified. Warning only.
+      google: 512×512 32-bit PNG with alpha, at most 1024 KB.
+      write: api
+    - id: name_title
+      area: metadata
+      field: Name / title
+      apple: 2–30 characters.
+      google: 30 characters.
+      write: api
+    - id: subtitle
+      area: metadata
+      field: Subtitle
+      apple: 30 characters.
+      google: No subtitle. Short description is a different field.
+      write: api
+    - id: short_description
+      area: metadata
+      field: Short description
+      apple: No short description.
+      google: 80 characters, required.
+      write: api
+    - id: promotional_text
+      area: metadata
+      field: Promotional text
+      apple: 170 characters. Editable without a new version.
+      google: None on the pages fetched.
+      write: api
+    - id: description
+      area: metadata
+      field: Description
+      apple: 4000 characters, required.
+      google: 4000 characters, required.
+      write: api
+    - id: keywords
+      area: metadata
+      field: Keywords
+      apple: Required. 100 UTF-8 bytes in v1.
+      google: No keyword field.
+      write: api
+    - id: whats_new
+      area: metadata
+      field: What's new
+      apple: Omitted on the first version. Required later.
+      google: Release notes exist. The limit is unverified.
+      write: api
+    - id: privacy_policy_url
+      area: metadata
+      field: Privacy policy URL
+      apple: Required.
+      google: Required, including when no data is collected.
+      write: api
+    - id: support_url
+      area: metadata
+      field: Support URL
+      apple: Required.
+      google: Do not invent a listing support-URL field.
+      write: api
+    - id: copyright
+      area: metadata
+      field: Copyright
+      apple: Required.
+      google: Not the same field.
+      write: api
+    - id: review_notes
+      area: metadata
+      field: Review notes
+      apple: 4000 bytes on the review detail.
+      google: Console notes. API shape unverified.
+      write: api
+    - id: category
+      area: metadata
+      field: Category
+      apple: User-confirmed. Not posted.
+      google: User-confirmed. Not posted.
+      write: checklist
+    - id: app_record
+      area: review
+      field: App record
+      apple: Creating the record stays a website step. POST /v1/apps is not called.
+      google: The edits API needs an existing app and a bundle uploaded in the console.
+      write: checklist
+    - id: processed_binary
+      area: review
+      field: Processed binary
+      apple: Attach a processed build. This tool does not compile one.
+      google: Assign a bundle the user already built. This tool does not compile one.
+      write: checklist
+    - id: review_contact
+      area: review
+      field: Review contact
+      apple: Name, email, and phone are posted on the review detail.
+      google: Not part of the listing.
+      write: api
+    - id: demo_account
+      area: review
+      field: Demo account
+      apple: Username is posted when login is required. The password stays [redacted].
+      google: Console credentials. API shape unverified.
+      write: checklist
+    - id: privacy_nutrition
+      area: review
+      field: Apple privacy nutrition label
+      apple: Checklist until a write endpoint is verified. An attestation is not a read-back.
+      google: No nutrition label.
+      write: checklist
+    - id: data_safety
+      area: review
+      field: Play Data safety
+      apple: No Data safety form.
+      google: POST dataSafety with safetyLabels only when the CSV is importable.
+      write: api
+    - id: age_rating
+      area: review
+      field: Age rating
+      apple: Questionnaire. API shape unverified.
+      google: Not the Play content-rating questionnaire.
+      write: checklist
+    - id: content_rating
+      area: review
+      field: Play content rating
+      apple: Not an Apple age-rating form.
+      google: Questionnaire. API shape unverified.
+      write: checklist
+    - id: agreements
+      area: review
+      field: Agreements
+      apple: Checklist. This tool does not accept legal agreements.
+      google: Checklist.
+      write: checklist
+    - id: export_compliance
+      area: review
+      field: Export compliance
+      apple: Checklist. Not posted.
+      google: Not an Apple export question.
+      write: checklist

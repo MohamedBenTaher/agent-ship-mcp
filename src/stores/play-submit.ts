@@ -11,6 +11,13 @@ import {
   sendJson,
   stringField,
 } from './http.js';
+import {
+  playDataSafetyBody,
+  playEditBody,
+  playListingBody,
+  playReleaseNotes,
+  playTrackBody,
+} from './payloads.js';
 import { loadBook, type ManualStep, recall, remember, type StepBook } from './steps.js';
 
 const API = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications';
@@ -116,7 +123,7 @@ async function openEdit(
       method: 'POST',
       url: `${API}/${encodeURIComponent(packageName)}/edits`,
       headers: { 'Content-Type': 'application/json' },
-      body: '{}',
+      body: playEditBody(),
     },
     input.secrets,
     'google',
@@ -195,19 +202,13 @@ async function writeListings(
     if (recall(book, operation)) {
       continue;
     }
-    const body = {
-      language: locale,
-      title: fields.title ?? '',
-      fullDescription: fields.fullDescription ?? fields.description ?? '',
-      shortDescription: fields.shortDescription ?? '',
-    };
     await sendJson(
       input.http,
       {
         method: 'PUT',
         url: `${API}/${encodeURIComponent(packageName)}/edits/${encodeURIComponent(editId)}/listings/${encodeURIComponent(locale)}`,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: playListingBody(locale, fields),
       },
       input.secrets,
       'google',
@@ -351,21 +352,20 @@ async function maybeUpdateTrack(
     return Array.isArray(codes) && codes.map(String).includes(code);
   });
   if (!already) {
-    const status = input.release === 'automatic' ? 'completed' : 'draft';
-    const notes = releaseNotes(input.manifest);
-    releases.push({
-      name: identityVersion(input.manifest),
-      versionCodes: [code],
-      status,
-      ...(notes.length > 0 ? { releaseNotes: notes } : {}),
-    });
     await sendJson(
       input.http,
       {
         method: 'PUT',
         url: `${API}/${encodeURIComponent(packageName)}/edits/${encodeURIComponent(editId)}/tracks/${encodeURIComponent(track)}`,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ track, releases }),
+        body: playTrackBody({
+          track,
+          version: identityVersion(input.manifest),
+          versionCode: code,
+          release: input.release,
+          releases,
+          notes: playReleaseNotes(input.manifest),
+        }),
       },
       input.secrets,
       'google',
@@ -386,7 +386,7 @@ async function validateEdit(
       method: 'POST',
       url: `${API}/${encodeURIComponent(packageName)}/edits/${encodeURIComponent(editId)}:validate`,
       headers: { 'Content-Type': 'application/json' },
-      body: '{}',
+      body: playEditBody(),
     },
     input.secrets,
     'google',
@@ -458,7 +458,7 @@ async function fileDataSafety(
         method: 'POST',
         url: `${API}/${encodeURIComponent(packageName)}/dataSafety`,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ safetyLabels: rows.join('\n') }),
+        body: playDataSafetyBody(rows.join('\n')),
       },
       input.secrets,
       'google',
@@ -556,18 +556,6 @@ function identityVersion(manifest: PacketManifest): string {
     return '';
   }
   return (identity as { version?: string }).version ?? '';
-}
-
-function releaseNotes(manifest: PacketManifest): Array<{ language: string; text: string }> {
-  const locales = manifest.metadata.google ?? {};
-  const notes: Array<{ language: string; text: string }> = [];
-  for (const [language, fields] of Object.entries(locales)) {
-    const text = fields.whatsNew?.trim() || fields.shortDescription?.trim();
-    if (text) {
-      notes.push({ language, text });
-    }
-  }
-  return notes;
 }
 
 function numberField(record: Record<string, unknown>, key: string): number | undefined {

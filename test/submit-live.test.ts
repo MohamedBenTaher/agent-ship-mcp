@@ -5,8 +5,8 @@ import { mkdtemp as mkdtempAsync } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { savePacket } from '../src/db.js';
-import { hashManifest, type PacketManifest } from '../src/domain.js';
+import { loadPacket, saveAttempt, savePacket, saveSubmitStep } from '../src/db.js';
+import { hashManifest, type PacketManifest, sha256 } from '../src/domain.js';
 import { packetDir } from '../src/home.js';
 import {
   detectProject,
@@ -23,7 +23,9 @@ import {
 import { packetContentHash, recordReviewDecision } from '../src/review/decision.js';
 import type { HttpClient, HttpRequest, HttpResponse } from '../src/stores/http.js';
 import { resetJwtCache, signAppleJwt, signPlayAssertion } from '../src/stores/jwt.js';
+import { dryRunRequests } from '../src/stores/payloads.js';
 import { mapPlayReleaseStatus } from '../src/stores/poll.js';
+import { liveRequestDocument, liveRequestHash } from '../src/stores/reconcile.js';
 import { cleanup, stageFixture, useHome, writeCapture } from './helpers.js';
 
 describe('store JWT', () => {
@@ -548,6 +550,195 @@ describe('live store submit', () => {
     assert.equal(apple.reviewPosts, 1);
   });
 
+  it('adopts an in-flight Apple version when the remote body matches requestHash', async () => {
+    const manifest = loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installAppleKey(home);
+    const apple = appleMock();
+    apple.seedVersion = true;
+    const document = liveRequestDocument(manifest, 'apple');
+    apple.localizations = document.entries.map((entry) => ({
+      type: 'appStoreVersionLocalizations',
+      id: `loc-${entry.locale}`,
+      attributes: {
+        locale: entry.locale,
+        description: entry.description,
+        keywords: entry.keywords,
+        promotionalText: entry.promotionalText,
+        whatsNew: entry.whatsNew,
+        supportUrl: entry.supportUrl,
+        marketingUrl: entry.marketingUrl,
+      },
+    }));
+    apple.appInfoLocalizations = document.entries.map((entry) => ({
+      type: 'appInfoLocalizations',
+      id: `ainfo-${entry.locale}`,
+      attributes: {
+        locale: entry.locale,
+        name: entry.name,
+        subtitle: entry.subtitle,
+        privacyPolicyUrl: entry.privacyPolicyUrl,
+      },
+    }));
+    saveAttempt({
+      key: `${packetId}:apple`,
+      packetId,
+      store: 'apple',
+      dryRun: false,
+      status: 'submitting',
+      requestHash: liveRequestHash(manifest, 'apple'),
+      remoteIds: {},
+    });
+    const adopted = await runSubmit({
+      packetId,
+      stores: ['apple'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: apple.http,
+    });
+    assert.equal(adopted.results[0]?.status, 'submitted');
+    assert.equal(apple.versionPosts, 0);
+    assert.equal(apple.reviewPosts, 1);
+  });
+
+  it('stops with submit.drift when an in-flight Apple version body does not match', async () => {
+    const manifest = loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installAppleKey(home);
+    const apple = appleMock();
+    apple.seedVersion = true;
+    apple.localizations = [
+      {
+        type: 'appStoreVersionLocalizations',
+        id: 'loc-other',
+        attributes: { locale: 'en-US', description: 'A different listing' },
+      },
+    ];
+    saveAttempt({
+      key: `${packetId}:apple`,
+      packetId,
+      store: 'apple',
+      dryRun: false,
+      status: 'submitting',
+      requestHash: liveRequestHash(manifest, 'apple'),
+      remoteIds: {},
+    });
+    const drifted = await runSubmit({
+      packetId,
+      stores: ['apple'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: apple.http,
+    });
+    assert.equal(drifted.results[0]?.status, 'needs_human');
+    assert.equal(
+      drifted.results[0]?.manualSteps.some((step) => step.title === 'submit.drift'),
+      true,
+    );
+    assert.equal(apple.versionPosts, 0);
+    assert.equal(apple.reviewPosts, 0);
+  });
+
+  it('adopts an in-flight Play edit when the listing body matches requestHash', async () => {
+    const manifest = loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installPlayKey(home);
+    saveSubmitStep({
+      packetId,
+      store: 'google',
+      operation: 'google.edit',
+      resourceId: 'edit-1',
+    });
+    saveAttempt({
+      key: `${packetId}:google`,
+      packetId,
+      store: 'google',
+      dryRun: false,
+      status: 'submitting',
+      requestHash: liveRequestHash(manifest, 'google'),
+      remoteIds: {},
+    });
+    const play = playMock();
+    const document = liveRequestDocument(manifest, 'google');
+    play.listings = document.entries.map((entry) => ({
+      language: entry.locale,
+      title: entry.title,
+      fullDescription: entry.fullDescription,
+      shortDescription: entry.shortDescription,
+    }));
+    const adopted = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: play.http,
+    });
+    assert.equal(play.editInserts, 0);
+    assert.equal(play.commits, 1);
+    assert.equal(adopted.results[0]?.status, 'needs_human');
+    assert.equal(
+      adopted.results[0]?.manualSteps.some((step) => step.title === 'privacy.data_safety'),
+      true,
+    );
+  });
+
+  it('stops with submit.drift when an in-flight Play edit body does not match', async () => {
+    const manifest = loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installPlayKey(home);
+    saveSubmitStep({
+      packetId,
+      store: 'google',
+      operation: 'google.edit',
+      resourceId: 'edit-1',
+    });
+    saveAttempt({
+      key: `${packetId}:google`,
+      packetId,
+      store: 'google',
+      dryRun: false,
+      status: 'submitting',
+      requestHash: liveRequestHash(manifest, 'google'),
+      remoteIds: {},
+    });
+    const play = playMock();
+    play.listings = [{ language: 'en-US', title: 'Not the packet' }];
+    const drifted = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: play.http,
+    });
+    assert.equal(play.editInserts, 0);
+    assert.equal(play.commits, 0);
+    assert.equal(drifted.results[0]?.status, 'needs_human');
+    assert.equal(
+      drifted.results[0]?.manualSteps.some((step) => step.title === 'submit.drift'),
+      true,
+    );
+  });
+
   it('deletes a reopened Play edit when the listing hash drifted', async () => {
     const manifest = (await import('../src/db.js')).loadPacket(packetId)?.manifest;
     assert.ok(manifest);
@@ -587,6 +778,47 @@ describe('live store submit', () => {
     assert.equal(drifted.results[0]?.manualSteps[0]?.title, 'submit.drift');
     assert.ok(play.deletes >= 1);
     assert.equal(play.commits, 0);
+  });
+
+  it('uploads an app bundle the user already built', async () => {
+    const manifest = loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installPlayKey(home);
+    const bundle = path.join(home, 'already-built.aab');
+    const bytes = Buffer.from('prebuilt-bundle-bytes');
+    writeFileSync(bundle, bytes);
+    const play = playMock();
+    const uploaded = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      playBundlePath: bundle,
+      http: play.http,
+    });
+    assert.equal(play.bundlePosts, 1);
+    assert.equal(Buffer.compare(Buffer.from(play.bundleBody), bytes), 0);
+    assert.equal(uploaded.results[0]?.status, 'needs_human');
+    assert.equal(
+      uploaded.results[0]?.manualSteps.some((step) => step.title === 'privacy.data_safety'),
+      true,
+    );
+    const again = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      playBundlePath: bundle,
+      http: play.http,
+    });
+    assert.equal(play.bundlePosts, 1);
+    assert.equal(again.results[0]?.status, 'needs_human');
   });
 
   it('posts an importable Play Data safety CSV once and does not invent question ids', async () => {
@@ -671,6 +903,92 @@ describe('live store submit', () => {
   });
 });
 
+describe('dry-run payload equality', () => {
+  let home = '';
+  const dirs: string[] = [];
+
+  beforeEach(async () => {
+    home = await useHome();
+    dirs.push(home);
+    resetJwtCache();
+  });
+
+  afterEach(async () => {
+    await cleanup(...dirs);
+    dirs.length = 0;
+  });
+
+  it('matches live JSON bodies and binary hashes after store-assigned ids are filled in', async () => {
+    const packetId = await sealHarbor(dirs, {
+      demoAccount: { username: 'ada', password: 'harbor-demo-secret-9f3a' },
+      practices: [
+        {
+          dataTypeId: 'name',
+          collected: true,
+          shared: false,
+          linkedToUser: true,
+          usedForTracking: false,
+          optional: false,
+          ephemeral: false,
+          purposes: ['app_functionality'],
+        },
+      ],
+    });
+    const manifest = loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installAppleKey(home);
+    const apple = appleMock();
+    const appleSeen = captureBodies(apple.http);
+    const appleResult = await runSubmit({
+      packetId,
+      stores: ['apple'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: appleSeen.http,
+    });
+    assert.equal(appleResult.results[0]?.status, 'submitted');
+    assertSamePayloads(manifest, 'apple', { release: 'manual' }, appleSeen.calls);
+
+    installPlayKey(home);
+    const bundle = path.join(home, 'already-built.aab');
+    const bundleBytes = Buffer.from('prebuilt-bundle-bytes');
+    writeFileSync(bundle, bundleBytes);
+    const play = playMock();
+    const playSeen = captureBodies(play.http);
+    const playResult = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      playVersionCode: 21,
+      playTrack: 'production',
+      playBundlePath: bundle,
+      http: playSeen.http,
+    });
+    assert.equal(playResult.results[0]?.status, 'submitted');
+    assertSamePayloads(
+      manifest,
+      'google',
+      {
+        release: 'manual',
+        playVersionCode: 21,
+        playTrack: 'production',
+        playBundlePath: bundle,
+      },
+      playSeen.calls,
+    );
+    const encoded = JSON.stringify(appleSeen.calls) + JSON.stringify(playSeen.calls);
+    assert.equal(encoded.includes('harbor-demo-secret-9f3a'), false);
+    assert.equal(encoded.includes('BEGIN PRIVATE KEY'), false);
+  });
+});
+
 describe('Play release status', () => {
   it('maps documented track release statuses and leaves other strings unknown', () => {
     assert.equal(mapPlayReleaseStatus('draft'), 'submitted');
@@ -681,6 +999,77 @@ describe('Play release status', () => {
     assert.equal(mapPlayReleaseStatus('mystery'), 'unknown');
   });
 });
+
+type CapturedCall = { method: string; url: string; body?: string; sha256?: string };
+
+function captureBodies(inner: HttpClient): { http: HttpClient; calls: CapturedCall[] } {
+  const calls: CapturedCall[] = [];
+  const http: HttpClient = async (request) => {
+    if (typeof request.body === 'string') {
+      calls.push({ method: request.method, url: request.url, body: request.body });
+    } else if (request.body) {
+      calls.push({
+        method: request.method,
+        url: request.url,
+        sha256: sha256(Buffer.from(request.body)),
+      });
+    } else {
+      calls.push({ method: request.method, url: request.url });
+    }
+    return inner(request);
+  };
+  return { http, calls };
+}
+
+function assertSamePayloads(
+  manifest: PacketManifest,
+  store: 'apple' | 'google',
+  options: {
+    release: 'manual' | 'automatic';
+    playVersionCode?: number;
+    playTrack?: string;
+    playBundlePath?: string;
+  },
+  calls: CapturedCall[],
+): void {
+  const plan = dryRunRequests(manifest, store, options);
+  const liveJson = calls.filter(
+    (call) => call.body !== undefined && !call.url.includes('oauth2.googleapis.com'),
+  );
+  const plannedJson = plan.filter((request) => request.body !== undefined);
+  assert.equal(liveJson.length, plannedJson.length);
+  for (const [index, planned] of plannedJson.entries()) {
+    assert.equal(normalizeAssignedIds(liveJson[index]?.body ?? ''), planned.body);
+  }
+  const liveBinary = calls.filter((call) => call.sha256 !== undefined);
+  const plannedBinary = plan.filter((request) => request.bodySha256 !== undefined);
+  assert.equal(liveBinary.length, plannedBinary.length);
+  for (const [index, planned] of plannedBinary.entries()) {
+    assert.equal(liveBinary[index]?.sha256, planned.bodySha256);
+  }
+}
+
+function normalizeAssignedIds(body: string): string {
+  const pairs: Array<[string, string]> = [
+    ['ainfo-1', '{appInfoId}'],
+    ['app-1', '{appId}'],
+    ['info-1', '{appInfoId}'],
+    ['ver-1', '{versionId}'],
+    ['loc-1', '{localizationId}'],
+    ['build-1', '{buildId}'],
+    ['sub-1', '{reviewSubmissionId}'],
+    ['detail-1', '{reviewDetailId}'],
+    ['edit-1', '{editId}'],
+  ];
+  for (let index = 20; index >= 1; index -= 1) {
+    pairs.push([`shot-${index}`, '{screenshotId}'], [`set-${index}`, '{screenshotSetId}']);
+  }
+  let next = body;
+  for (const [from, to] of pairs) {
+    next = next.split(from).join(to);
+  }
+  return next;
+}
 
 function throwingHttp(): HttpClient {
   return async () => {
@@ -862,6 +1251,9 @@ function appleMock(): {
   reviewPosts: number;
   versionState: string;
   builds: 'valid' | 'none';
+  seedVersion: boolean;
+  localizations: Array<Record<string, unknown>>;
+  appInfoLocalizations: Array<Record<string, unknown>>;
 } {
   const screenshots = new Map<string, AppleShot>();
   const sets = new Map<string, string>();
@@ -873,6 +1265,9 @@ function appleMock(): {
     versionState: 'PREPARE_FOR_SUBMISSION',
     versionId: '',
     builds: 'valid' as 'valid' | 'none',
+    seeded: false,
+    localizations: [] as Array<Record<string, unknown>>,
+    appInfoLocalizations: [] as Array<Record<string, unknown>>,
   };
   const bodies: string[] = [];
   const http: HttpClient = async (request) => {
@@ -912,7 +1307,7 @@ function appleMock(): {
       return json(200, { data: versionResource('ver-1', state.versionState) });
     }
     if (request.method === 'GET' && pathname.endsWith('/appStoreVersionLocalizations')) {
-      return json(200, { data: [] });
+      return json(200, { data: state.localizations });
     }
     if (request.method === 'POST' && pathname === '/v1/appStoreVersionLocalizations') {
       return json(200, {
@@ -929,7 +1324,7 @@ function appleMock(): {
       });
     }
     if (request.method === 'GET' && pathname.endsWith('/appInfoLocalizations')) {
-      return json(200, { data: [] });
+      return json(200, { data: state.appInfoLocalizations });
     }
     if (request.method === 'POST' && pathname === '/v1/appInfoLocalizations') {
       return json(200, { data: { type: 'appInfoLocalizations', id: 'ainfo-1' } });
@@ -1103,6 +1498,27 @@ function appleMock(): {
     set builds(value: 'valid' | 'none') {
       state.builds = value;
     },
+    get seedVersion() {
+      return state.seeded;
+    },
+    set seedVersion(value: boolean) {
+      state.seeded = value;
+      if (value) {
+        state.versionId = 'ver-1';
+      }
+    },
+    get localizations() {
+      return state.localizations;
+    },
+    set localizations(value: Array<Record<string, unknown>>) {
+      state.localizations = value;
+    },
+    get appInfoLocalizations() {
+      return state.appInfoLocalizations;
+    },
+    set appInfoLocalizations(value: Array<Record<string, unknown>>) {
+      state.appInfoLocalizations = value;
+    },
   };
 }
 
@@ -1134,6 +1550,8 @@ function playMock(): {
   deletes: number;
   editMissing: boolean;
   dataSafetyPosts: number;
+  bundlePosts: number;
+  bundleBody: Uint8Array;
 } {
   const images = new Map<string, string[]>();
   const calls: string[] = [];
@@ -1146,6 +1564,8 @@ function playMock(): {
     deletes: 0,
     imagePosts: 0,
     dataSafetyPosts: 0,
+    bundlePosts: 0,
+    bundleBody: new Uint8Array(),
     editMissing: false,
     listings: [] as unknown[],
   };
@@ -1215,6 +1635,14 @@ function playMock(): {
       state.commits += 1;
       return json(200, { id: 'edit-1' });
     }
+    if (request.method === 'POST' && pathname.endsWith('/bundles')) {
+      state.bundlePosts += 1;
+      state.bundleBody =
+        typeof request.body === 'string'
+          ? new TextEncoder().encode(request.body)
+          : new Uint8Array(request.body ?? []);
+      return json(200, { versionCode: 21 });
+    }
     if (request.method === 'POST' && pathname.endsWith('/dataSafety')) {
       state.dataSafetyPosts += 1;
       return json(200, {});
@@ -1257,6 +1685,12 @@ function playMock(): {
     },
     get dataSafetyPosts() {
       return state.dataSafetyPosts;
+    },
+    get bundlePosts() {
+      return state.bundlePosts;
+    },
+    get bundleBody() {
+      return state.bundleBody;
     },
   };
 }

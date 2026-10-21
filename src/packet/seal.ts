@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   type Asset,
   blockers,
+  canonicalize,
   type DataPractice,
   type Finding,
   finding,
@@ -33,6 +34,7 @@ export type SealInput = {
   locales: string[];
   drafts: MetadataDraft[];
   assets: Asset[];
+  captures?: Array<{ id: string; locale: string; sourcePath: string }>;
   confirmCopy: boolean;
   confirmPrivacy: boolean;
   requiresLogin: boolean;
@@ -87,6 +89,7 @@ export async function sealPacket(input: SealInput): Promise<{
     ...asset,
     path: `assets/${asset.slot.replace('.', '-')}-${asset.locale}-${asset.sha256.slice(0, 8)}.png`,
   }));
+  const preparedCaptures = prepareCaptures(input.captures ?? []);
   const manifestWithoutHash: PacketManifest = {
     id: '',
     schemaVersion: 'agentship.packet.v1',
@@ -99,11 +102,15 @@ export async function sealPacket(input: SealInput): Promise<{
     project: publicProject(input.project),
     stores: input.stores,
     locales: input.locales,
-    tokensHash: sha256(
-      JSON.stringify(input.project.design.color) + input.project.design.font.family,
-    ),
+    tokensHash: designHash(input.project),
     metadata,
     assets: relativeAssets,
+    captures: preparedCaptures.map((capture) => ({
+      id: capture.id,
+      locale: capture.locale,
+      path: capture.path,
+      sha256: capture.sha256,
+    })),
     review: packetReview(input.reviewContact, input.demoAccount?.username),
     ...(policyAnswers ? { policyAnswers } : {}),
     consoleChecklist: buildConsoleChecklist(input.stores, policyAnswers),
@@ -128,6 +135,10 @@ export async function sealPacket(input: SealInput): Promise<{
   const manifest: PacketManifest = { ...manifestWithoutHash, id, createdAt };
   const dir = packetDir(id);
   mkdirSync(path.join(dir, 'assets'), { recursive: true });
+  mkdirSync(path.join(dir, 'captures'), { recursive: true });
+  for (const capture of preparedCaptures) {
+    copyFileSync(capture.sourcePath, path.join(dir, capture.path));
+  }
   for (const asset of input.assets) {
     const relative = relativeAssets.find(
       (item) => item.sha256 === asset.sha256 && item.slot === asset.slot,
@@ -148,6 +159,34 @@ export async function sealPacket(input: SealInput): Promise<{
     );
   }
   return { manifest, dir, findings };
+}
+
+function prepareCaptures(
+  captures: Array<{ id: string; locale: string; sourcePath: string }>,
+): Array<{ id: string; locale: string; path: string; sha256: string; sourcePath: string }> {
+  const prepared = [];
+  const seen = new Set<string>();
+  for (const capture of captures) {
+    if (seen.has(capture.id) || !existsSync(capture.sourcePath)) {
+      continue;
+    }
+    seen.add(capture.id);
+    const sha256Hex = sha256(readFileSync(capture.sourcePath));
+    const ext =
+      path
+        .extname(capture.sourcePath)
+        .replace(/[^a-z0-9]/gi, '')
+        .toLowerCase() || 'img';
+    const safe = capture.id.replace(/[^A-Za-z0-9_-]+/g, '').replace(/^-+|-+$/g, '') || 'capture';
+    prepared.push({
+      id: capture.id,
+      locale: capture.locale,
+      path: `captures/${safe}-${sha256Hex.slice(0, 8)}.${ext}`,
+      sha256: sha256Hex,
+      sourcePath: capture.sourcePath,
+    });
+  }
+  return prepared;
 }
 
 function privacyBlock(
@@ -258,6 +297,23 @@ function nestMetadata(drafts: MetadataDraft[]): PacketManifest['metadata'] {
   return metadata;
 }
 
+function designHash(project: Project): string {
+  const design = project.design;
+  return sha256(
+    canonicalize({
+      color: design.color,
+      family: design.font.family,
+      files: design.font.files.map((file) => ({ weight: file.weight, sha256: file.sha256 })),
+      bundledFallback: design.font.bundledFallback,
+      substitution: design.font.substitution,
+      spacing: design.spacing,
+      radius: design.radius,
+      logo: design.logo?.sha256,
+      background: design.backgroundOverride?.sha256,
+    }),
+  );
+}
+
 function publicProject(project: Project): Record<string, unknown> {
   return {
     framework: project.framework,
@@ -275,7 +331,14 @@ function publicProject(project: Project): Record<string, unknown> {
       source: project.design.source,
       color: project.design.color,
       fontFamily: project.design.font.family,
+      fontFiles: project.design.font.files.map((file) => ({
+        weight: file.weight,
+        sha256: file.sha256,
+      })),
       bundledFallback: project.design.font.bundledFallback,
+      ...(project.design.font.substitution
+        ? { fontSubstitution: project.design.font.substitution }
+        : {}),
       spacing: project.design.spacing,
       radius: project.design.radius,
       logoSha256: project.design.logo?.sha256,

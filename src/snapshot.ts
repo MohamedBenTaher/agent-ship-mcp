@@ -132,6 +132,21 @@ export type Snapshot = {
   conflicts: Record<string, { v1_rule?: string }>;
   unverified: Array<{ id: string; do_not?: string }>;
   data_type_map?: DataTypeMap;
+  store_projection?: {
+    rows: StoreProjectionRow[];
+  };
+};
+
+export type StoreProjectionWrite = 'api' | 'checklist' | 'none';
+export type StoreProjectionArea = 'asset' | 'metadata' | 'review';
+
+export type StoreProjectionRow = {
+  id: string;
+  area: StoreProjectionArea;
+  field: string;
+  apple: string;
+  google: string;
+  write: StoreProjectionWrite;
 };
 
 let cached: Snapshot | undefined;

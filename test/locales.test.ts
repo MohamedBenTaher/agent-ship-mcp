@@ -73,6 +73,7 @@ describe('locale gate', () => {
       projectRoot: root,
       locales: ['ja'],
       stores: ['apple', 'google'],
+      sourceText: 'Harbor keeps a shared list of what the household needs from the store.',
     });
     const blocked = await runSeal({
       projectRoot: root,

@@ -5,7 +5,14 @@ import {
   finding,
   type InternalPurpose,
 } from '../domain.js';
-import { loadSnapshot, type PlayCsvSample, type PrivacyMapRow } from '../snapshot.js';
+import {
+  loadSnapshot,
+  type PlayCsvSample,
+  type PrivacyMapRow,
+  type StoreProjectionArea,
+  type StoreProjectionRow,
+  type StoreProjectionWrite,
+} from '../snapshot.js';
 import { assessDataTypeMap, dataTypeMapIsComplete } from './map.js';
 
 const APPLE_ONLY = new Set(['third_party_advertising', 'developer_advertising']);
@@ -19,7 +26,12 @@ export function projectPrivacy(input: {
   practices: DataPractice[];
   encryptionInTransit?: boolean;
   deletionMechanism?: boolean;
-}): { appleSheet: Record<string, unknown>; playCsv: string; findings: Finding[] } {
+}): {
+  appleSheet: Record<string, unknown>;
+  playCsv: string;
+  findings: Finding[];
+  matrix: StoreProjectionRow[];
+} {
   const snapshot = loadSnapshot();
   const assessment = assessDataTypeMap(snapshot.data_type_map, input.practices);
   const findings = [...assessment.findings];
@@ -69,10 +81,11 @@ export function projectPrivacy(input: {
         crosswalk: row?.status ?? 'unmapped',
         apple: endpoint(row?.apple),
         google: endpoint(row?.google),
-        collected: practice.collected && !practice.ephemeral,
+        collected: appleCollected(practice),
         linkedToUser: practice.linkedToUser,
         usedForTracking: practice.usedForTracking,
         purposes: practice.purposes.filter((purpose) => !GOOGLE_ONLY.has(purpose)),
+        ...(practice.onDeviceOnly ? { onDeviceOnly: true } : {}),
         note: practiceNote(practice, row),
       };
     }),
@@ -81,7 +94,60 @@ export function projectPrivacy(input: {
     appleSheet,
     playCsv: renderPlayCsv(input, findings, assessment.byId),
     findings,
+    matrix: projectStoreMatrix(),
   };
+}
+
+export function projectStoreMatrix(): StoreProjectionRow[] {
+  const rows = loadSnapshot().store_projection?.rows ?? [];
+  return rows.map((row) => {
+    const area = knownArea(row.area);
+    const write = knownWrite(row.write);
+    return {
+      id: row.id,
+      area,
+      field: row.field,
+      apple: row.apple,
+      google: row.google,
+      write,
+    };
+  });
+}
+
+function knownArea(area: string): StoreProjectionArea {
+  switch (area) {
+    case 'asset':
+    case 'metadata':
+    case 'review':
+      return area;
+    default:
+      return assertNever(area as never, 'store projection area');
+  }
+}
+
+function knownWrite(write: string): StoreProjectionWrite {
+  switch (write) {
+    case 'api':
+    case 'checklist':
+    case 'none':
+      return write;
+    default:
+      return assertNever(write as never, 'store projection write');
+  }
+}
+
+function appleCollected(practice: DataPractice): boolean {
+  if (practice.onDeviceOnly) {
+    return false;
+  }
+  return practice.collected && !practice.ephemeral;
+}
+
+function filedPractice(practice: DataPractice): DataPractice {
+  if (!practice.onDeviceOnly) {
+    return practice;
+  }
+  return { ...practice, collected: false, shared: false };
 }
 
 export { dataTypeMapIsComplete };
@@ -103,6 +169,11 @@ function endpoint(value: PrivacyMapRow['apple']): { category: string; label: str
 
 function practiceNote(practice: DataPractice, row: PrivacyMapRow | undefined): string | undefined {
   const notes: string[] = [];
+  if (practice.onDeviceOnly) {
+    notes.push(
+      'On-device-only data is not collected on either store. The practice stays on the packet.',
+    );
+  }
   if (practice.ephemeral) {
     notes.push(
       'Ephemeral processing is omitted from the Apple sheet and kept on the Play checklist.',
@@ -151,13 +222,17 @@ function renderPlayCsv(
       `# Unverified types are not a Play import: ${unverified.map((item) => item.field).join(', ')}`,
     );
   }
-  const importable = input.practices.every((practice) => canFile(byId.get(practice.dataTypeId)));
+  const importable =
+    input.practices.length > 0 &&
+    input.practices.every(
+      (practice) => !practice.onDeviceOnly && canFile(byId.get(practice.dataTypeId)),
+    );
   lines.push(`# importable: ${importable ? 'yes' : 'no'}`);
   if (sample) {
     lines.push(sample.columns.join(','));
   }
   for (const practice of input.practices) {
-    lines.push(...practiceLines(practice, byId.get(practice.dataTypeId), sample));
+    lines.push(...practiceLines(filedPractice(practice), byId.get(practice.dataTypeId), sample));
   }
   return lines.join('\n');
 }
@@ -180,6 +255,13 @@ function practiceLines(
 ): string[] {
   if (!row) {
     return [`# ${practice.dataTypeId} | no crosswalk row`];
+  }
+  if (practice.onDeviceOnly) {
+    const appleLabel = row.apple ? `${row.apple.category} / ${row.apple.label}` : 'missing';
+    const googleLabel = row.google ? `${row.google.category} / ${row.google.label}` : 'missing';
+    return [
+      `# ${practice.dataTypeId} | Apple: ${appleLabel} | Google Play: ${googleLabel} | onDeviceOnly=true | omitted from both collected sets`,
+    ];
   }
   const apple = row.apple ? `${row.apple.category} / ${row.apple.label}` : 'missing';
   const google = row.google ? `${row.google.category} / ${row.google.label}` : 'missing';
