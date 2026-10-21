@@ -8,9 +8,15 @@ v1 is a local stdio MCP server. There is no account and no hosted queue. It does
 
 The product contract is [docs/SPEC.md](docs/SPEC.md). What this tree actually implements, including the live-submit gate, is [docs/V1_STATUS.md](docs/V1_STATUS.md).
 
-## Run it
+## Run it locally
 
-Node 22.13 or newer.
+Node 22.13 or newer. On a fresh clone, `pnpm install && pnpm e2e` installs dependencies, builds `dist/index.js`, and runs the end-to-end check:
+
+```bash
+pnpm install && pnpm e2e
+```
+
+To start the stdio server:
 
 ```bash
 npm install
@@ -120,7 +126,7 @@ npm run build
 npm run e2e
 ```
 
-`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, Launch Kit export, the pre-submission review page, and live submit with a mocked HTTP client. No test calls Apple or Google. `npm run e2e` starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit → review page against `fixtures/react-native-basic` and `fixtures/flutter-basic`. `npm run bench:render` times that Harbor render and prints PNG and GIF bytes. `npm run smoke:live` is the manual credential check. Neither bench nor the live smoke is part of CI.
+`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, Launch Kit export, the pre-submission review page, and live submit with a mocked HTTP client. No test calls Apple or Google. `npm run e2e` builds, then starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit → review page against `fixtures/react-native-basic` and `fixtures/flutter-basic`. `npm run bench:render` times that Harbor render and prints PNG and GIF bytes. `npm run smoke:live` is the manual credential check. Neither bench nor the live smoke is part of CI.
 
 ## Pipeline
 
