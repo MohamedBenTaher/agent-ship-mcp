@@ -17,10 +17,6 @@ import { playCsvIsImportable } from '../privacy/project.js';
 import { loadSnapshot } from '../snapshot.js';
 import { packetContentHash } from './decision.js';
 
-// Images are packet-relative paths, not base64. review.html sits beside assets/,
-// so a file:// open still shows them and the page stays small. The page cannot
-// write an approval; record_review_decision does that.
-
 const APPLE_FIELDS: Array<{ label: string; keys: string[] }> = [
   { label: 'Name', keys: ['name'] },
   { label: 'Subtitle', keys: ['subtitle'] },
@@ -92,14 +88,14 @@ export function renderReviewPage(manifest: PacketManifest, packetDirectory: stri
     `<style>${CSS}</style>`,
     '</head>',
     `<body class="${submittable ? 'sealed' : 'blocked'}">`,
-    renderHeader(manifest, identity, hash, submittable),
+    '<a class="skip" href="#listing">Skip to listing</a>',
+    renderHeader(identity, hash, submittable),
     '<main class="wrap">',
-    renderRisks(manifest),
-    renderIdentity(manifest, identity, hash),
     renderListing(manifest, packetDirectory),
-    renderPrivacy(manifest),
+    renderRisks(manifest),
     renderHumanSteps(manifest),
-    renderApproval(manifest, hash),
+    renderPrivacy(manifest),
+    renderApproval(manifest, identity, hash),
     '</main>',
     '<script>',
     SCRIPT,
@@ -116,27 +112,23 @@ function pageTitle(name: string, submittable: boolean): string {
   return `Review ${name} — ${state}`;
 }
 
-function renderHeader(
-  manifest: PacketManifest,
-  identity: Identity,
-  hash: string,
-  submittable: boolean,
-): string {
+function renderHeader(identity: Identity, hash: string, submittable: boolean): string {
   const verdict = submittable ? 'SEALED. APPROVAL REQUIRED.' : 'NOT SUBMITTABLE';
-  const build = identity.build ? ` · build ${identity.build}` : '';
+  const version = identity.version || 'version not in packet';
+  const build = identity.build ? ` · build <code>${escapeHtml(identity.build)}</code>` : '';
   return [
     `<header class="top ${submittable ? 'ok' : 'bad'}">`,
     '<div class="top-inner">',
     `<p class="verdict">${escapeHtml(verdict)}</p>`,
-    `<p class="identity-line">${escapeHtml(identity.name)} · ${escapeHtml(identity.version || 'version not in packet')}${escapeHtml(build)}</p>`,
-    `<p class="hash-line"><span>Packet</span> <code>${escapeHtml(manifest.id)}</code></p>`,
-    `<p class="hash-line"><span>Content hash</span> <code id="packet-hash">${escapeHtml(hash)}</code></p>`,
-    '<nav>',
-    '<a href="#risks">Risks</a>',
-    '<a href="#packet">Packet</a>',
+    `<h1>${escapeHtml(identity.name)}</h1>`,
+    `<p class="identity-line">${escapeHtml(version)}${build}</p>`,
+    '<p class="hash-line"><span>Hash being approved</span> ',
+    `<code>${escapeHtml(hash)}</code></p>`,
+    '<nav aria-label="On this page">',
     '<a href="#listing">Listing</a>',
+    '<a href="#risks">Risks</a>',
+    '<a href="#human-steps">Checklist</a>',
     '<a href="#privacy">Privacy</a>',
-    '<a href="#human-steps">Human steps</a>',
     '<a href="#approval">Approval</a>',
     '</nav>',
     '</div>',
@@ -156,7 +148,7 @@ function renderRisks(manifest: PacketManifest): string {
     parts.push('<p class="verdict-block">NOT SUBMITTABLE</p>');
     parts.push(`<p class="lead">${escapeHtml(blockedReason(manifest, blocking))}</p>`);
   }
-  parts.push('<h3>Blockers</h3>');
+  parts.push(`<h3>Blockers</h3>`);
   parts.push(findingCards(blocking, 'No blockers are on this packet.'));
   parts.push('<h3>Warnings</h3>');
   parts.push(findingCards(warnings, 'No warnings are on this packet.'));
@@ -261,57 +253,14 @@ function snapshotRisks(manifest: PacketManifest): string {
   return parts.join('\n');
 }
 
-function renderIdentity(manifest: PacketManifest, identity: Identity, hash: string): string {
-  const same = hash === manifest.id;
-  const hashNote = same
-    ? 'For this unmodified packet, the content hash equals the packet id. Approval is bound to this value.'
-    : 'The content hash does not equal the packet id. The stored manifest changed after seal. Approval is bound to the content hash, not the id.';
-  const rows: Array<[string, string]> = [
-    ['App', identity.name],
-    ['Version', identity.version || 'not in packet'],
-    ['Build', identity.build || 'not in packet'],
-    ['Packet id', manifest.id],
-    ['Content hash', hash],
-    ['Saved', manifest.createdAt],
-    ['Stage', manifest.stage],
-    ['Submittable', manifest.submittable ? 'yes' : 'no'],
-    ['Snapshot', manifest.snapshotVersion],
-    ['Stores', manifest.stores.join(', ') || 'none'],
-    ['Revision', String(manifest.revision)],
-  ];
-  if (manifest.parentId) {
-    rows.push(['Parent packet', manifest.parentId]);
-  }
-  return [
-    '<section id="packet">',
-    '<h2>Packet</h2>',
-    '<p>This is the exact packet an approval would cover. The content hash is the SHA-256 of the canonical manifest with the id and the saved timestamp removed.</p>',
-    '<dl class="facts">',
-    ...rows.map(
-      ([label, value]) =>
-        `<div><dt>${escapeHtml(label)}</dt><dd><code>${escapeHtml(value)}</code></dd></div>`,
-    ),
-    '</dl>',
-    `<p class="lead">${escapeHtml(hashNote)}</p>`,
-    '</section>',
-  ].join('\n');
-}
-
 function renderListing(manifest: PacketManifest, packetDirectory: string): string {
   return [
     '<section id="listing">',
     '<h2>Listing</h2>',
-    '<p>Fields are the sealed packet values. A row that says “Not in this packet” will not be sent. Images are the files beside this page, grouped by store, device, and locale. Dimensions are the stored pixel size.</p>',
+    '<p>Read each store, then each locale. The table is the text that would be sent. The strip under it is every screenshot for that locale. A row that says “Not in this packet” will not be sent.</p>',
     whatsNewNote(manifest),
-    '<div class="switch" role="tablist">',
-    '<button type="button" data-store-tab="apple" aria-selected="false">App Store</button>',
-    '<button type="button" data-store-tab="google" aria-selected="false">Google Play</button>',
-    '<button type="button" data-store-tab="both" aria-selected="true">Side by side</button>',
-    '</div>',
-    '<div id="store-panels" class="panels both" data-default-store="both">',
     renderStore(manifest, 'apple', packetDirectory),
     renderStore(manifest, 'google', packetDirectory),
-    '</div>',
     '</section>',
   ].join('\n');
 }
@@ -331,7 +280,7 @@ function whatsNewNote(manifest: PacketManifest): string {
 function renderStore(manifest: PacketManifest, store: Store, packetDirectory: string): string {
   const title = storeName(store);
   const parts = [
-    `<section class="store" data-store-panel="${store}" id="store-${store}">`,
+    `<section class="store" data-store="${store}" id="store-${store}">`,
     `<h3>${escapeHtml(title)}</h3>`,
   ];
   if (!manifest.stores.includes(store)) {
@@ -341,20 +290,18 @@ function renderStore(manifest: PacketManifest, store: Store, packetDirectory: st
     parts.push('</section>');
     return parts.join('\n');
   }
-  const locales = listingLocales(manifest, store);
+  const locales = storeLocales(manifest, store);
   const specs = fieldSpecs(store);
-  if (locales.length === 0) {
-    parts.push('<h4>Listing fields</h4>');
-    parts.push(fieldTable({}, specs));
-  } else {
-    for (const locale of locales) {
-      const fields = manifest.metadata[store]?.[locale] ?? {};
-      parts.push(`<h4>${escapeHtml(locale)}</h4>`);
-      parts.push(fieldTable(fields, specs));
-    }
+  for (const locale of locales) {
+    const fields = manifest.metadata[store]?.[locale] ?? {};
+    parts.push(`<section data-locale="${escapeHtml(locale)}">`);
+    parts.push(`<h4>${escapeHtml(locale)}</h4>`);
+    parts.push('<h5>Listing text</h5>');
+    parts.push(fieldTable(fields, specs));
+    parts.push('<h5>Screenshots</h5>');
+    parts.push(assetStrip(manifest, store, locale, packetDirectory));
+    parts.push('</section>');
   }
-  parts.push('<h4>Screenshots and assets</h4>');
-  parts.push(assetGroups(manifest, store, packetDirectory));
   parts.push('</section>');
   return parts.join('\n');
 }
@@ -390,29 +337,22 @@ function fieldTable(fields: Record<string, string>, specs: ListingSpec[]): strin
 
 function fieldRow(label: string, value: string, missing: boolean): string {
   const cell = missing ? 'missing' : 'value';
-  return `<tr><th>${escapeHtml(label)}</th><td class="${cell}">${escapeHtml(value)}</td></tr>`;
+  return `<tr><th scope="row">${escapeHtml(label)}</th><td class="${cell}">${escapeHtml(value)}</td></tr>`;
 }
 
-function assetGroups(manifest: PacketManifest, store: Store, packetDirectory: string): string {
-  const parts: string[] = [];
-  for (const slot of slotsFor(store)) {
-    const assets = manifest.assets.filter((asset) => asset.slot === slot);
-    parts.push(`<h5>${escapeHtml(slotLabel(slot))}</h5>`);
-    if (assets.length === 0) {
-      parts.push('<p class="missing">None in this packet.</p>');
-      continue;
-    }
-    const locales = [...new Set(assets.map((asset) => asset.locale))];
-    for (const locale of locales) {
-      parts.push(`<p class="meta">${escapeHtml(locale)}</p>`);
-      parts.push('<div class="grid">');
-      for (const asset of assets.filter((item) => item.locale === locale)) {
-        parts.push(assetFigure(asset, packetDirectory));
-      }
-      parts.push('</div>');
-    }
+function assetStrip(
+  manifest: PacketManifest,
+  store: Store,
+  locale: string,
+  packetDirectory: string,
+): string {
+  const assets = manifest.assets.filter(
+    (asset) => asset.locale === locale && slotsFor(store).includes(asset.slot),
+  );
+  if (assets.length === 0) {
+    return '<p class="missing">No screenshots for this locale.</p>';
   }
-  return parts.join('\n');
+  return `<div class="strip">${assets.map((asset) => assetFigure(asset, packetDirectory)).join('')}</div>`;
 }
 
 function assetFigure(asset: Asset, packetDirectory: string): string {
@@ -495,8 +435,8 @@ function renderHumanSteps(manifest: PacketManifest): string {
   const steps = humanSteps(manifest);
   const parts = [
     '<section id="human-steps">',
-    '<h2>Human steps</h2>',
-    '<p>These are console actions this tool will not perform. Finish them before approving the packet.</p>',
+    '<h2>Manual console checklist</h2>',
+    '<p>Finish these in the store console before approving. This tool does not post them.</p>',
   ];
   if (steps.length === 0) {
     parts.push('<p>No extra console steps are on this packet.</p>');
@@ -584,7 +524,11 @@ function humanSteps(manifest: PacketManifest): Array<{ title: string; detail: st
   return steps;
 }
 
-function renderApproval(manifest: PacketManifest, hash: string): string {
+function renderApproval(manifest: PacketManifest, identity: Identity, hash: string): string {
+  const same = hash === manifest.id;
+  const hashNote = same
+    ? 'For this unmodified packet, the content hash equals the packet id. Approval is bound to this value.'
+    : 'The content hash does not equal the packet id. The stored manifest changed after seal. Approval is bound to the content hash, not the id.';
   const payload = JSON.stringify(
     { packetId: manifest.id, decision: 'approved', packetHash: hash },
     null,
@@ -595,11 +539,27 @@ function renderApproval(manifest: PacketManifest, hash: string): string {
     null,
     2,
   );
+  const rows: Array<[string, string]> = [
+    ['App', identity.name],
+    ['Version', identity.version || 'not in packet'],
+    ['Build', identity.build || 'not in packet'],
+    ['Packet id', manifest.id],
+    ['Stage', manifest.stage],
+    ['Submittable', manifest.submittable ? 'yes' : 'no'],
+    ['Stores', manifest.stores.join(', ') || 'none'],
+  ];
   return [
     '<section id="approval">',
     '<h2>Approval</h2>',
-    '<p class="lead">This page cannot record the decision. It is a local file opened from file://, and that origin cannot write into the packet store. Call the MCP tool <code>record_review_decision</code> with the values below.</p>',
-    '<p>Approval counts only for this content hash. Any change to the packet content changes the hash and voids the approval. A decision recorded for a different hash does not allow submit.</p>',
+    '<p class="lead">This page cannot record the decision. It is a local file opened from file://, and that origin cannot write into the packet store. Call the MCP tool <code>record_review_decision</code> with the hash below.</p>',
+    `<p class="approve-hash">Hash being approved <code id="packet-hash">${escapeHtml(hash)}</code></p>`,
+    `<p>${escapeHtml(hashNote)}</p>`,
+    '<dl class="facts">',
+    ...rows.map(
+      ([label, value]) =>
+        `<div><dt>${escapeHtml(label)}</dt><dd><code>${escapeHtml(value)}</code></dd></div>`,
+    ),
+    '</dl>',
     '<h3>Approve this hash</h3>',
     `<textarea id="approval-payload" readonly>${escapeHtml(payload)}</textarea>`,
     '<p><button type="button" id="copy-approval">Copy approval payload</button> <span id="copy-note" class="meta">Clipboard access is often blocked from file://. The payload stays selectable.</span></p>',
@@ -671,8 +631,11 @@ function unverifiedApplies(id: string, stores: Store[]): boolean {
   }
 }
 
-function listingLocales(manifest: PacketManifest, store: Store): string[] {
-  const names = Object.keys(manifest.metadata[store] ?? {});
+function storeLocales(manifest: PacketManifest, store: Store): string[] {
+  const fromAssets = manifest.assets
+    .filter((asset) => slotsFor(store).includes(asset.slot))
+    .map((asset) => asset.locale);
+  const names = [...new Set([...Object.keys(manifest.metadata[store] ?? {}), ...fromAssets])];
   if (names.length > 0) {
     return names;
   }
@@ -821,15 +784,19 @@ function escapeHtml(value: string): string {
 
 const CSS = `
 :root { color-scheme: light; }
-[hidden] { display: none !important; }
-body { margin: 0; background: #f3f0e8; color: #1c1915; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+body { margin: 0; background: #f6f3ec; color: #1a1814; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+:focus-visible { outline: 3px solid #0b3a82; outline-offset: 2px; }
+.skip { position: absolute; left: 8px; top: -48px; background: #fff; color: #1a1814; padding: 8px 12px; }
+.skip:focus { top: 8px; z-index: 6; }
 .wrap { max-width: 1120px; margin: 0 auto; padding: 8px 20px 72px; }
 .top { position: sticky; top: 0; z-index: 5; background: #1c1915; color: #f6f3ec; border-bottom: 4px solid #c4552a; }
 .top.bad { background: #6e1d16; border-bottom-color: #f0c1b8; }
 .top-inner { max-width: 1120px; margin: 0 auto; padding: 12px 20px 10px; }
-.verdict { margin: 0; font-size: 1.15rem; font-weight: 750; letter-spacing: 0.03em; }
+.top h1 { margin: 2px 0; font-size: 1.35rem; }
+.verdict { margin: 0; font-size: 1.05rem; font-weight: 750; letter-spacing: 0.03em; }
 .identity-line, .hash-line { margin: 4px 0; }
-.hash-line code, .facts code, textarea, pre { word-break: break-all; }
+.hash-line code, .approve-hash code, .facts code, textarea, pre { word-break: break-all; }
+.approve-hash { font-size: 1.05rem; }
 nav a { color: inherit; margin-right: 16px; }
 section { margin-top: 28px; }
 h2 { margin: 0 0 8px; font-size: 1.4rem; }
@@ -837,83 +804,58 @@ h3 { margin: 18px 0 8px; }
 h4, h5 { margin: 14px 0 6px; }
 .lead { font-size: 1.05rem; }
 .verdict-block { display: inline-block; margin: 0 0 8px; padding: 8px 12px; background: #6e1d16; color: #fff; font-weight: 750; letter-spacing: 0.04em; }
-.card { background: #fff; border: 1px solid #ddd6c8; border-left: 6px solid #8a8175; padding: 10px 12px; margin: 8px 0; }
+.card { background: #fff; border: 1px solid #d9d1c3; border-left: 6px solid #5c564c; padding: 10px 12px; margin: 8px 0; }
 .card.blocker { border-left-color: #9d2c20; background: #fdeceb; }
-.card.warning { border-left-color: #a15c07; background: #fff6e8; }
-.card.confirm { border-left-color: #8a5a00; background: #fff8ee; }
+.card.warning { border-left-color: #8a4b00; background: #fff6e8; }
+.card.confirm { border-left-color: #6b3e00; background: #fff8ee; }
 .card p { margin: 4px 0; }
 .fix { margin-top: 6px; }
-.meta { color: #5c564c; font-size: 0.88rem; }
-.missing { color: #8a3b12; font-weight: 650; }
+.meta, .facts dt { color: #3a342c; font-size: 0.88rem; }
+.missing { color: #6b2c0c; font-weight: 650; }
 table { width: 100%; border-collapse: collapse; background: #fff; margin: 8px 0 16px; }
 th, td { text-align: left; vertical-align: top; border-bottom: 1px solid #e4ddd0; padding: 8px 10px; }
-th { width: 13rem; color: #4e493f; font-weight: 650; }
+th { width: 13rem; color: #2f2a24; font-weight: 650; }
 td { white-space: pre-wrap; }
-.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 16px; background: #fff; border: 1px solid #ddd6c8; padding: 12px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 16px; background: #fff; border: 1px solid #d9d1c3; padding: 12px; }
 .facts div { margin: 0; }
-.facts dt { color: #5c564c; font-size: 0.82rem; }
 .facts dd { margin: 0; }
-.switch { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.switch button, #copy-approval { border: 1px solid #1c1915; background: #fff; color: #1c1915; padding: 6px 12px; font: inherit; cursor: pointer; }
-.switch button[aria-selected="true"] { background: #1c1915; color: #f6f3ec; }
-.panels.both, .split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-.store { min-width: 0; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
-figure { margin: 0 0 12px; background: #fff; border: 1px solid #ddd6c8; padding: 8px; }
-figure img { width: 100%; height: 280px; object-fit: contain; background: #ece7dc; }
-figure.feature img { height: 140px; }
-figure.icon img { height: 180px; object-fit: contain; }
-textarea, pre { width: 100%; box-sizing: border-box; background: #fff; border: 1px solid #ddd6c8; padding: 10px; font: 0.9rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.store { min-width: 0; background: #fff; border: 1px solid #d9d1c3; padding: 12px; margin-top: 16px; }
+.strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+figure { margin: 0; background: #f6f3ec; border: 1px solid #d9d1c3; padding: 8px; }
+figure img { width: 100%; height: 220px; object-fit: contain; background: #fff; }
+figure.feature img { height: 120px; }
+figure.icon img { height: 140px; }
+#copy-approval { border: 1px solid #1c1915; background: #fff; color: #1c1915; padding: 6px 12px; font: inherit; cursor: pointer; }
+textarea, pre { width: 100%; box-sizing: border-box; background: #fff; border: 1px solid #d9d1c3; padding: 10px; font: 0.9rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 textarea { min-height: 9rem; }
 .badge { display: inline-block; padding: 0 6px; font-size: 0.75rem; font-weight: 750; }
-.badge.verified { background: #e5f2e6; color: #1d6b32; }
-.badge.unverified { background: #fde7c7; color: #8a3b12; }
-.badge.unmapped { background: #f8d0d0; color: #7a1f1f; }
+.badge.verified { background: #e5f2e6; color: #14532a; }
+.badge.unverified { background: #fde7c7; color: #6b2c0c; }
+.badge.unmapped { background: #f8d0d0; color: #6b1515; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; }
 @media (max-width: 860px) {
-  .panels.both, .split { grid-template-columns: 1fr; }
+  .split { grid-template-columns: 1fr; }
   th { width: 8rem; }
 }
 `.trim();
 
 const SCRIPT = `
 (() => {
-  const root = document.getElementById('store-panels');
-  const buttons = document.querySelectorAll('[data-store-tab]');
-  function apply(mode) {
-    if (!root) return;
-    const both = mode === 'both';
-    root.classList.toggle('both', both);
-    for (const panel of root.querySelectorAll('[data-store-panel]')) {
-      const name = panel.getAttribute('data-store-panel');
-      panel.hidden = !both && name !== mode;
-    }
-    for (const button of buttons) {
-      const selected = button.getAttribute('data-store-tab') === mode;
-      button.setAttribute('aria-selected', selected ? 'true' : 'false');
-    }
-  }
-  for (const button of buttons) {
-    button.addEventListener('click', () => {
-      apply(button.getAttribute('data-store-tab') || 'both');
-    });
-  }
-  apply((root && root.getAttribute('data-default-store')) || 'both');
   const copy = document.getElementById('copy-approval');
   const payload = document.getElementById('approval-payload');
   const note = document.getElementById('copy-note');
-  if (copy && payload) {
-    copy.addEventListener('click', async () => {
-      const text = payload.value;
-      try {
-        await navigator.clipboard.writeText(text);
-        if (note) note.textContent = 'Copied. Pass these values to record_review_decision. A different hash does not count.';
-      } catch {
-        payload.focus();
-        payload.select();
-        if (note) note.textContent = 'The browser blocked clipboard access from file://. The payload is selected; copy it manually.';
-      }
-    });
-  }
+  if (!copy || !payload) return;
+  copy.addEventListener('click', async () => {
+    const text = payload.value;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (note) note.textContent = 'Copied. Pass these values to record_review_decision. A different hash does not count.';
+    } catch {
+      payload.focus();
+      payload.select();
+      if (note) note.textContent = 'The browser blocked clipboard access from file://. The payload is selected; copy it manually.';
+    }
+  });
 })();
 `.trim();
