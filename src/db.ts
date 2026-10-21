@@ -268,19 +268,28 @@ export function saveAttempt(input: {
   });
 }
 
-export function loadAttempt(
-  key: string,
-): { status: string; remoteIds: Record<string, string> } | undefined {
+export function loadAttempt(key: string):
+  | {
+      status: string;
+      remoteIds: Record<string, string>;
+      requestHash: string | null;
+    }
+  | undefined {
   return withDb((db) => {
     const row = db
-      .prepare('select status, remote_ids_json from attempts where idempotency_key = ?')
-      .get(key) as { status: string; remote_ids_json: string } | undefined;
+      .prepare(
+        'select status, remote_ids_json, request_hash from attempts where idempotency_key = ?',
+      )
+      .get(key) as
+      | { status: string; remote_ids_json: string; request_hash: string | null }
+      | undefined;
     if (!row) {
       return undefined;
     }
     return {
       status: row.status,
       remoteIds: JSON.parse(row.remote_ids_json) as Record<string, string>,
+      requestHash: row.request_hash,
     };
   });
 }

@@ -81,6 +81,8 @@ Google Play, Android Publisher v3, also resumed from `submit_steps`:
 
 `executed` entries are `{ store, operation, resourceId, at }`.
 
+A live attempt is inserted as `submitting` with an empty remote-id map before the HTTP call. The stored `request_hash` is the canonical listing body for that packet, not the short dry-run plan. If a later call finds that row still `submitting` and still empty, it reads the remote version or edit and adopts it only when that body hashes to the same value. A different body is `submit.drift` and does not create another version or edit. Android Publisher has no documented method to list open edits, so a Play edit is read only when `submit_steps` already has its id. A finished attempt with remote ids still resumes from those steps: a successful Apple review submission is not posted twice.
+
 ## Still a person
 
 These stay `needs_human` because the public write was not verified, or the packet does not carry the store's own form:

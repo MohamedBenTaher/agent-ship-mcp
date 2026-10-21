@@ -5,6 +5,7 @@ import {
   latestStatuses,
   lineageRoot,
   listSubmitSteps,
+  loadAttempt,
   loadPacket,
   loadWork,
   saveAttempt,
@@ -56,7 +57,13 @@ import {
 import { writeReviewPage } from './review/page.js';
 import { appleCredsFromEnv, planFor, playCredsFromEnv, requestHash } from './stores/clients.js';
 import { fetchHttpClient, type HttpClient } from './stores/http.js';
-import { type ExecutedStep, pollLiveStore, runLiveStore } from './stores/live.js';
+import {
+  type ExecutedStep,
+  pollLiveStore,
+  reconcileAmbiguousAttempt,
+  runLiveStore,
+} from './stores/live.js';
+import { liveRequestHash } from './stores/reconcile.js';
 import { explainStoreError, rescueAllowed, type Translation } from './translate/translate.js';
 
 /** Three child packets for one store version. The next rescue returns rescue.limit. */
@@ -342,40 +349,64 @@ export async function runSubmit(input: {
             : 'Set AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH. No Google account password is accepted.',
       });
     } else if (live) {
-      saveAttempt({
-        key,
-        packetId: input.packetId,
-        store,
-        dryRun: false,
-        status: 'submitting',
-        requestHash: requestHash(plan),
-        responseHash: sha256('submitting'),
-        remoteIds: {},
-      });
-      const result = await runLiveStore({
-        manifest: loaded.manifest,
-        store,
-        http: input.http ?? fetchHttpClient(),
-        now: input.now,
-        release: input.release,
-        buildId: input.buildId,
-        playVersionCode: input.playVersionCode,
-        playTrack: input.playTrack,
-        playBundlePath: input.playBundlePath,
-        playDataSafetyFiled: input.playDataSafetyFiled,
-      });
-      status = result.status;
-      executed = result.executed;
-      remoteIds = result.remoteIds;
-      manualSteps.unshift(...result.manualSteps);
+      const http = input.http ?? fetchHttpClient();
+      const intended = liveRequestHash(loaded.manifest, store);
+      const prior = loadAttempt(key);
+      const ambiguous = prior?.status === 'submitting' && Object.keys(prior.remoteIds).length === 0;
+      const reconciled = ambiguous
+        ? await reconcileAmbiguousAttempt({
+            manifest: loaded.manifest,
+            store,
+            http,
+            requestHash: prior.requestHash ?? intended,
+          })
+        : 'absent';
+      if (reconciled === 'drift') {
+        status = 'needs_human';
+        manualSteps.unshift({
+          title: 'submit.drift',
+          detail:
+            store === 'apple'
+              ? 'An in-flight App Store version was found and its body does not match this packet. No second version was created.'
+              : 'An in-flight Play edit was found and its listings do not match this packet. No new edit was opened.',
+        });
+      } else {
+        saveAttempt({
+          key,
+          packetId: input.packetId,
+          store,
+          dryRun: false,
+          status: 'submitting',
+          requestHash: prior?.requestHash ?? intended,
+          responseHash: sha256('submitting'),
+          remoteIds: {},
+        });
+        const result = await runLiveStore({
+          manifest: loaded.manifest,
+          store,
+          http,
+          now: input.now,
+          release: input.release,
+          buildId: input.buildId,
+          playVersionCode: input.playVersionCode,
+          playTrack: input.playTrack,
+          playBundlePath: input.playBundlePath,
+          playDataSafetyFiled: input.playDataSafetyFiled,
+        });
+        status = result.status;
+        executed = result.executed;
+        remoteIds = result.remoteIds;
+        manualSteps.unshift(...result.manualSteps);
+      }
     }
+    const storedRequestHash = live ? liveRequestHash(loaded.manifest, store) : requestHash(plan);
     saveAttempt({
       key,
       packetId: input.packetId,
       store,
       dryRun: input.dryRun || !input.confirmSubmit,
       status,
-      requestHash: requestHash(plan),
+      requestHash: storedRequestHash,
       responseHash: sha256(`${status}:${JSON.stringify(remoteIds)}`),
       remoteIds,
     });

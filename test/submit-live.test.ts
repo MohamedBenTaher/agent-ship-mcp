@@ -5,7 +5,7 @@ import { mkdtemp as mkdtempAsync } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { loadPacket, savePacket } from '../src/db.js';
+import { loadPacket, saveAttempt, savePacket, saveSubmitStep } from '../src/db.js';
 import { hashManifest, type PacketManifest } from '../src/domain.js';
 import { packetDir } from '../src/home.js';
 import {
@@ -24,6 +24,7 @@ import { packetContentHash, recordReviewDecision } from '../src/review/decision.
 import type { HttpClient, HttpRequest, HttpResponse } from '../src/stores/http.js';
 import { resetJwtCache, signAppleJwt, signPlayAssertion } from '../src/stores/jwt.js';
 import { mapPlayReleaseStatus } from '../src/stores/poll.js';
+import { liveRequestDocument, liveRequestHash } from '../src/stores/reconcile.js';
 import { cleanup, stageFixture, useHome, writeCapture } from './helpers.js';
 
 describe('store JWT', () => {
@@ -548,6 +549,195 @@ describe('live store submit', () => {
     assert.equal(apple.reviewPosts, 1);
   });
 
+  it('adopts an in-flight Apple version when the remote body matches requestHash', async () => {
+    const manifest = loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installAppleKey(home);
+    const apple = appleMock();
+    apple.seedVersion = true;
+    const document = liveRequestDocument(manifest, 'apple');
+    apple.localizations = document.entries.map((entry) => ({
+      type: 'appStoreVersionLocalizations',
+      id: `loc-${entry.locale}`,
+      attributes: {
+        locale: entry.locale,
+        description: entry.description,
+        keywords: entry.keywords,
+        promotionalText: entry.promotionalText,
+        whatsNew: entry.whatsNew,
+        supportUrl: entry.supportUrl,
+        marketingUrl: entry.marketingUrl,
+      },
+    }));
+    apple.appInfoLocalizations = document.entries.map((entry) => ({
+      type: 'appInfoLocalizations',
+      id: `ainfo-${entry.locale}`,
+      attributes: {
+        locale: entry.locale,
+        name: entry.name,
+        subtitle: entry.subtitle,
+        privacyPolicyUrl: entry.privacyPolicyUrl,
+      },
+    }));
+    saveAttempt({
+      key: `${packetId}:apple`,
+      packetId,
+      store: 'apple',
+      dryRun: false,
+      status: 'submitting',
+      requestHash: liveRequestHash(manifest, 'apple'),
+      remoteIds: {},
+    });
+    const adopted = await runSubmit({
+      packetId,
+      stores: ['apple'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: apple.http,
+    });
+    assert.equal(adopted.results[0]?.status, 'submitted');
+    assert.equal(apple.versionPosts, 0);
+    assert.equal(apple.reviewPosts, 1);
+  });
+
+  it('stops with submit.drift when an in-flight Apple version body does not match', async () => {
+    const manifest = loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installAppleKey(home);
+    const apple = appleMock();
+    apple.seedVersion = true;
+    apple.localizations = [
+      {
+        type: 'appStoreVersionLocalizations',
+        id: 'loc-other',
+        attributes: { locale: 'en-US', description: 'A different listing' },
+      },
+    ];
+    saveAttempt({
+      key: `${packetId}:apple`,
+      packetId,
+      store: 'apple',
+      dryRun: false,
+      status: 'submitting',
+      requestHash: liveRequestHash(manifest, 'apple'),
+      remoteIds: {},
+    });
+    const drifted = await runSubmit({
+      packetId,
+      stores: ['apple'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: apple.http,
+    });
+    assert.equal(drifted.results[0]?.status, 'needs_human');
+    assert.equal(
+      drifted.results[0]?.manualSteps.some((step) => step.title === 'submit.drift'),
+      true,
+    );
+    assert.equal(apple.versionPosts, 0);
+    assert.equal(apple.reviewPosts, 0);
+  });
+
+  it('adopts an in-flight Play edit when the listing body matches requestHash', async () => {
+    const manifest = loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installPlayKey(home);
+    saveSubmitStep({
+      packetId,
+      store: 'google',
+      operation: 'google.edit',
+      resourceId: 'edit-1',
+    });
+    saveAttempt({
+      key: `${packetId}:google`,
+      packetId,
+      store: 'google',
+      dryRun: false,
+      status: 'submitting',
+      requestHash: liveRequestHash(manifest, 'google'),
+      remoteIds: {},
+    });
+    const play = playMock();
+    const document = liveRequestDocument(manifest, 'google');
+    play.listings = document.entries.map((entry) => ({
+      language: entry.locale,
+      title: entry.title,
+      fullDescription: entry.fullDescription,
+      shortDescription: entry.shortDescription,
+    }));
+    const adopted = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: play.http,
+    });
+    assert.equal(play.editInserts, 0);
+    assert.equal(play.commits, 1);
+    assert.equal(adopted.results[0]?.status, 'needs_human');
+    assert.equal(
+      adopted.results[0]?.manualSteps.some((step) => step.title === 'privacy.data_safety'),
+      true,
+    );
+  });
+
+  it('stops with submit.drift when an in-flight Play edit body does not match', async () => {
+    const manifest = loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installPlayKey(home);
+    saveSubmitStep({
+      packetId,
+      store: 'google',
+      operation: 'google.edit',
+      resourceId: 'edit-1',
+    });
+    saveAttempt({
+      key: `${packetId}:google`,
+      packetId,
+      store: 'google',
+      dryRun: false,
+      status: 'submitting',
+      requestHash: liveRequestHash(manifest, 'google'),
+      remoteIds: {},
+    });
+    const play = playMock();
+    play.listings = [{ language: 'en-US', title: 'Not the packet' }];
+    const drifted = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: play.http,
+    });
+    assert.equal(play.editInserts, 0);
+    assert.equal(play.commits, 0);
+    assert.equal(drifted.results[0]?.status, 'needs_human');
+    assert.equal(
+      drifted.results[0]?.manualSteps.some((step) => step.title === 'submit.drift'),
+      true,
+    );
+  });
+
   it('deletes a reopened Play edit when the listing hash drifted', async () => {
     const manifest = (await import('../src/db.js')).loadPacket(packetId)?.manifest;
     assert.ok(manifest);
@@ -903,6 +1093,9 @@ function appleMock(): {
   reviewPosts: number;
   versionState: string;
   builds: 'valid' | 'none';
+  seedVersion: boolean;
+  localizations: Array<Record<string, unknown>>;
+  appInfoLocalizations: Array<Record<string, unknown>>;
 } {
   const screenshots = new Map<string, AppleShot>();
   const sets = new Map<string, string>();
@@ -914,6 +1107,9 @@ function appleMock(): {
     versionState: 'PREPARE_FOR_SUBMISSION',
     versionId: '',
     builds: 'valid' as 'valid' | 'none',
+    seeded: false,
+    localizations: [] as Array<Record<string, unknown>>,
+    appInfoLocalizations: [] as Array<Record<string, unknown>>,
   };
   const bodies: string[] = [];
   const http: HttpClient = async (request) => {
@@ -953,7 +1149,7 @@ function appleMock(): {
       return json(200, { data: versionResource('ver-1', state.versionState) });
     }
     if (request.method === 'GET' && pathname.endsWith('/appStoreVersionLocalizations')) {
-      return json(200, { data: [] });
+      return json(200, { data: state.localizations });
     }
     if (request.method === 'POST' && pathname === '/v1/appStoreVersionLocalizations') {
       return json(200, {
@@ -970,7 +1166,7 @@ function appleMock(): {
       });
     }
     if (request.method === 'GET' && pathname.endsWith('/appInfoLocalizations')) {
-      return json(200, { data: [] });
+      return json(200, { data: state.appInfoLocalizations });
     }
     if (request.method === 'POST' && pathname === '/v1/appInfoLocalizations') {
       return json(200, { data: { type: 'appInfoLocalizations', id: 'ainfo-1' } });
@@ -1143,6 +1339,27 @@ function appleMock(): {
     },
     set builds(value: 'valid' | 'none') {
       state.builds = value;
+    },
+    get seedVersion() {
+      return state.seeded;
+    },
+    set seedVersion(value: boolean) {
+      state.seeded = value;
+      if (value) {
+        state.versionId = 'ver-1';
+      }
+    },
+    get localizations() {
+      return state.localizations;
+    },
+    set localizations(value: Array<Record<string, unknown>>) {
+      state.localizations = value;
+    },
+    get appInfoLocalizations() {
+      return state.appInfoLocalizations;
+    },
+    set appInfoLocalizations(value: Array<Record<string, unknown>>) {
+      state.appInfoLocalizations = value;
     },
   };
 }
