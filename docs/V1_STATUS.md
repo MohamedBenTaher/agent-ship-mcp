@@ -35,7 +35,7 @@ Sixteen tools are registered. Fourteen match the technical recommendations. `ope
 
 ## Dry-run and the live gate
 
-`submit` defaults to `dryRun: true`. A packet that still has blockers returns `needs_human`. A submittable packet without `confirmSubmit` returns `sealed` and does not call a store.
+`submit` defaults to `dryRun: true`. A packet that still has blockers returns `needs_human`. A submittable packet without `confirmSubmit` returns `sealed` and does not call a store. The request plan is built by the same functions the live adapters send. A JSON body in the plan is the live body, with `{appId}`, `{versionId}`, `{editId}`, and the other store-assigned ids left as placeholders. A binary upload is `bodySha256` of those bytes. The bytes themselves are not copied into the plan.
 
 A store request is sent only when all of these are true:
 

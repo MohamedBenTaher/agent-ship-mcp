@@ -78,7 +78,7 @@ export AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH="/absolute/path/play-service-account.
 
 A Google account password is not accepted.
 
-Without those variables, `submit` returns the request plan and `credentials: "missing"`. It does not invent a store response. A live write also requires `dryRun: false`, `confirmSubmit: true`, a sealed packet, and an `approved` review decision for the current packet hash. Any missing piece returns `needs_human` or `sealed` with `executed: []`.
+Without those variables, `submit` returns the request plan and `credentials: "missing"`. Each JSON body in that plan is the body the live adapter sends. Store-assigned ids are placeholders, and screenshot or bundle bytes are recorded as `bodySha256`. It does not invent a store response. A live write also requires `dryRun: false`, `confirmSubmit: true`, a sealed packet, and an `approved` review decision for the current packet hash. Any missing piece returns `needs_human` or `sealed` with `executed: []`.
 
 To check that the credentials can read the stores, without submitting:
 

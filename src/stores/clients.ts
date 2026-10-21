@@ -3,12 +3,9 @@ import { existsSync } from 'node:fs';
 import { type PacketManifest, type Store, sha256 } from '../domain.js';
 import { fetchHttpClient } from './http.js';
 import { exchangePlayToken, signAppleJwt, signPlayAssertion } from './jwt.js';
+import { type DryRunRequest, dryRunRequests, playEditBody } from './payloads.js';
 
-export type StoreRequest = {
-  method: 'GET' | 'POST' | 'PATCH' | 'PUT';
-  url: string;
-  note: string;
-};
+export type StoreRequest = DryRunRequest;
 
 export type StorePlan = {
   store: Store;
@@ -45,51 +42,38 @@ export function playCredsFromEnv(): PlayCreds | undefined {
   return { serviceAccountPath };
 }
 
-export function planFor(manifest: PacketManifest, store: Store): StorePlan {
-  const bundle = readIdentity(manifest, 'bundleId');
-  const applicationId = readIdentity(manifest, 'applicationId');
-  if (store === 'apple') {
-    return {
-      store,
-      credentials: appleCredsFromEnv() ? 'present' : 'missing',
-      executed: [],
-      notExecuted: ['version update', 'screenshot upload', 'review submission'],
-      requests: [
-        {
-          method: 'GET',
-          url: `https://api.appstoreconnect.apple.com/v1/apps?filter[bundleId]=${encodeURIComponent(bundle)}`,
-          note: 'Read the existing app record. Creating the record stays manual until POST /v1/apps is verified.',
-        },
-        {
-          method: 'PATCH',
-          url: 'https://api.appstoreconnect.apple.com/v1/appStoreVersionLocalizations/{id}',
-          note: 'Would write the localized fields in this packet. Not sent on a dry-run.',
-        },
-      ],
-    };
-  }
+export function planFor(
+  manifest: PacketManifest,
+  store: Store,
+  options?: {
+    release?: 'manual' | 'automatic';
+    playVersionCode?: number;
+    playTrack?: string;
+    playBundlePath?: string;
+  },
+): StorePlan {
+  const release = options?.release ?? 'manual';
   return {
     store,
-    credentials: playCredsFromEnv() ? 'present' : 'missing',
+    credentials:
+      store === 'apple'
+        ? appleCredsFromEnv()
+          ? 'present'
+          : 'missing'
+        : playCredsFromEnv()
+          ? 'present'
+          : 'missing',
     executed: [],
-    notExecuted: ['edit commit', 'image upload', 'data safety POST'],
-    requests: [
-      {
-        method: 'POST',
-        url: `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(applicationId)}/edits`,
-        note: 'Opens an edit. The first binary must already exist in the console.',
-      },
-      {
-        method: 'PUT',
-        url: `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(applicationId)}/edits/{editId}/listings/{locale}`,
-        note: 'Would write title, short description, and full description. Not sent on a dry-run.',
-      },
-      {
-        method: 'POST',
-        url: `https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/${encodeURIComponent(applicationId)}/edits/{editId}/listings/{locale}/{imageType}`,
-        note: 'imageType is phoneScreenshots, featureGraphic, or icon. Confirmed on the Android Publisher edits.images reference. Not sent on a dry-run.',
-      },
-    ],
+    notExecuted:
+      store === 'apple'
+        ? ['version update', 'screenshot upload', 'review submission']
+        : ['edit commit', 'image upload', 'data safety POST'],
+    requests: dryRunRequests(manifest, store, {
+      release,
+      playVersionCode: options?.playVersionCode,
+      playTrack: options?.playTrack,
+      playBundlePath: options?.playBundlePath,
+    }),
   };
 }
 
@@ -124,20 +108,10 @@ export async function readPlayEdit(
     {
       method: 'POST',
       headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' },
-      body: '{}',
+      body: playEditBody(),
     },
   );
   return { status: response.status, body: await response.text() };
-}
-
-function readIdentity(manifest: PacketManifest, field: 'bundleId' | 'applicationId'): string {
-  const identity = manifest.project.identity as
-    | { ios?: { bundleId?: string }; android?: { applicationId?: string } }
-    | undefined;
-  if (field === 'bundleId') {
-    return identity?.ios?.bundleId ?? '';
-  }
-  return identity?.android?.applicationId ?? '';
 }
 
 export function fingerprint(value: string): string {

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { loadPacket, saveAttempt, savePacket, saveSubmitStep } from '../src/db.js';
-import { hashManifest, type PacketManifest } from '../src/domain.js';
+import { hashManifest, type PacketManifest, sha256 } from '../src/domain.js';
 import { packetDir } from '../src/home.js';
 import {
   detectProject,
@@ -23,6 +23,7 @@ import {
 import { packetContentHash, recordReviewDecision } from '../src/review/decision.js';
 import type { HttpClient, HttpRequest, HttpResponse } from '../src/stores/http.js';
 import { resetJwtCache, signAppleJwt, signPlayAssertion } from '../src/stores/jwt.js';
+import { dryRunRequests } from '../src/stores/payloads.js';
 import { mapPlayReleaseStatus } from '../src/stores/poll.js';
 import { liveRequestDocument, liveRequestHash } from '../src/stores/reconcile.js';
 import { cleanup, stageFixture, useHome, writeCapture } from './helpers.js';
@@ -902,6 +903,92 @@ describe('live store submit', () => {
   });
 });
 
+describe('dry-run payload equality', () => {
+  let home = '';
+  const dirs: string[] = [];
+
+  beforeEach(async () => {
+    home = await useHome();
+    dirs.push(home);
+    resetJwtCache();
+  });
+
+  afterEach(async () => {
+    await cleanup(...dirs);
+    dirs.length = 0;
+  });
+
+  it('matches live JSON bodies and binary hashes after store-assigned ids are filled in', async () => {
+    const packetId = await sealHarbor(dirs, {
+      demoAccount: { username: 'ada', password: 'harbor-demo-secret-9f3a' },
+      practices: [
+        {
+          dataTypeId: 'name',
+          collected: true,
+          shared: false,
+          linkedToUser: true,
+          usedForTracking: false,
+          optional: false,
+          ephemeral: false,
+          purposes: ['app_functionality'],
+        },
+      ],
+    });
+    const manifest = loadPacket(packetId)?.manifest;
+    assert.ok(manifest);
+    recordReviewDecision(manifest, {
+      decision: 'approved',
+      packetHash: packetContentHash(manifest),
+    });
+    installAppleKey(home);
+    const apple = appleMock();
+    const appleSeen = captureBodies(apple.http);
+    const appleResult = await runSubmit({
+      packetId,
+      stores: ['apple'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      http: appleSeen.http,
+    });
+    assert.equal(appleResult.results[0]?.status, 'submitted');
+    assertSamePayloads(manifest, 'apple', { release: 'manual' }, appleSeen.calls);
+
+    installPlayKey(home);
+    const bundle = path.join(home, 'already-built.aab');
+    const bundleBytes = Buffer.from('prebuilt-bundle-bytes');
+    writeFileSync(bundle, bundleBytes);
+    const play = playMock();
+    const playSeen = captureBodies(play.http);
+    const playResult = await runSubmit({
+      packetId,
+      stores: ['google'],
+      dryRun: false,
+      confirmSubmit: true,
+      release: 'manual',
+      playVersionCode: 21,
+      playTrack: 'production',
+      playBundlePath: bundle,
+      http: playSeen.http,
+    });
+    assert.equal(playResult.results[0]?.status, 'submitted');
+    assertSamePayloads(
+      manifest,
+      'google',
+      {
+        release: 'manual',
+        playVersionCode: 21,
+        playTrack: 'production',
+        playBundlePath: bundle,
+      },
+      playSeen.calls,
+    );
+    const encoded = JSON.stringify(appleSeen.calls) + JSON.stringify(playSeen.calls);
+    assert.equal(encoded.includes('harbor-demo-secret-9f3a'), false);
+    assert.equal(encoded.includes('BEGIN PRIVATE KEY'), false);
+  });
+});
+
 describe('Play release status', () => {
   it('maps documented track release statuses and leaves other strings unknown', () => {
     assert.equal(mapPlayReleaseStatus('draft'), 'submitted');
@@ -912,6 +999,77 @@ describe('Play release status', () => {
     assert.equal(mapPlayReleaseStatus('mystery'), 'unknown');
   });
 });
+
+type CapturedCall = { method: string; url: string; body?: string; sha256?: string };
+
+function captureBodies(inner: HttpClient): { http: HttpClient; calls: CapturedCall[] } {
+  const calls: CapturedCall[] = [];
+  const http: HttpClient = async (request) => {
+    if (typeof request.body === 'string') {
+      calls.push({ method: request.method, url: request.url, body: request.body });
+    } else if (request.body) {
+      calls.push({
+        method: request.method,
+        url: request.url,
+        sha256: sha256(Buffer.from(request.body)),
+      });
+    } else {
+      calls.push({ method: request.method, url: request.url });
+    }
+    return inner(request);
+  };
+  return { http, calls };
+}
+
+function assertSamePayloads(
+  manifest: PacketManifest,
+  store: 'apple' | 'google',
+  options: {
+    release: 'manual' | 'automatic';
+    playVersionCode?: number;
+    playTrack?: string;
+    playBundlePath?: string;
+  },
+  calls: CapturedCall[],
+): void {
+  const plan = dryRunRequests(manifest, store, options);
+  const liveJson = calls.filter(
+    (call) => call.body !== undefined && !call.url.includes('oauth2.googleapis.com'),
+  );
+  const plannedJson = plan.filter((request) => request.body !== undefined);
+  assert.equal(liveJson.length, plannedJson.length);
+  for (const [index, planned] of plannedJson.entries()) {
+    assert.equal(normalizeAssignedIds(liveJson[index]?.body ?? ''), planned.body);
+  }
+  const liveBinary = calls.filter((call) => call.sha256 !== undefined);
+  const plannedBinary = plan.filter((request) => request.bodySha256 !== undefined);
+  assert.equal(liveBinary.length, plannedBinary.length);
+  for (const [index, planned] of plannedBinary.entries()) {
+    assert.equal(liveBinary[index]?.sha256, planned.bodySha256);
+  }
+}
+
+function normalizeAssignedIds(body: string): string {
+  const pairs: Array<[string, string]> = [
+    ['ainfo-1', '{appInfoId}'],
+    ['app-1', '{appId}'],
+    ['info-1', '{appInfoId}'],
+    ['ver-1', '{versionId}'],
+    ['loc-1', '{localizationId}'],
+    ['build-1', '{buildId}'],
+    ['sub-1', '{reviewSubmissionId}'],
+    ['detail-1', '{reviewDetailId}'],
+    ['edit-1', '{editId}'],
+  ];
+  for (let index = 20; index >= 1; index -= 1) {
+    pairs.push([`shot-${index}`, '{screenshotId}'], [`set-${index}`, '{screenshotSetId}']);
+  }
+  let next = body;
+  for (const [from, to] of pairs) {
+    next = next.split(from).join(to);
+  }
+  return next;
+}
 
 function throwingHttp(): HttpClient {
   return async () => {

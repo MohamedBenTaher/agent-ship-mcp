@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Asset, PacketManifest, PacketReview } from '../domain.js';
+import type { Asset, PacketManifest } from '../domain.js';
 import { packetDir } from '../home.js';
 import {
   attributesOf,
@@ -14,19 +13,37 @@ import {
   sendJson,
   stringField,
 } from './http.js';
+
+export { appleScreenshotDisplayType } from './payloads.js';
+
+import {
+  appleAppInfoAttributes,
+  appleAppInfoCreateBody,
+  appleAppInfoPatchBody,
+  appleAttachBuildBody,
+  appleLocalizationAttributes,
+  appleLocalizationCreateBody,
+  appleLocalizationPatchBody,
+  appleReviewDetailAttributes,
+  appleReviewDetailCreateBody,
+  appleReviewDetailPatchBody,
+  appleReviewItemBody,
+  appleReviewSubmissionBody,
+  appleReviewSubmitBody,
+  appleScreenshotCommitBody,
+  appleScreenshotDisplayType,
+  appleScreenshotReserveBody,
+  appleScreenshotSetBody,
+  appleVersionCreateBody,
+  appleVersionMetaAttributes,
+  appleVersionMetaBody,
+  binarySlice,
+  md5Hex,
+  readReviewContact,
+} from './payloads.js';
 import { loadBook, type ManualStep, recall, remember, type StepBook } from './steps.js';
 
 const API = 'https://api.appstoreconnect.apple.com';
-
-// Apple lists these ScreenshotDisplayType values on the screenshot-set collection.
-// The snapshot's Dynamic Island medium pixels are 1179×2556 and 1206×2622.
-// The snapshot's 13-inch pixels are 2048×2732 and 2064×2752.
-// Apple does not publish a pixel-to-enum table. These two enums are the 6.1-inch
-// and 12.9-inch (3rd generation) classes, which are the classes whose accepted
-// sizes match those pairs. A dimension rejection stays unfinished and is translated
-// as an asset error. See DECISIONS.md.
-const IPHONE_DISPLAY = 'APP_IPHONE_61';
-const IPAD_DISPLAY = 'APP_IPAD_PRO_3GEN_129';
 
 const LOCKED_STATES = new Set([
   'READY_FOR_REVIEW',
@@ -171,17 +188,7 @@ async function ensureVersion(
         method: 'POST',
         url: `${API}/v1/appStoreVersions`,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          data: {
-            type: 'appStoreVersions',
-            attributes: {
-              platform: 'IOS',
-              versionString: version,
-              releaseType: releaseType(input.release),
-            },
-            relationships: { app: { data: { type: 'apps', id: appId } } },
-          },
-        }),
+        body: appleVersionCreateBody({ version, release: input.release, appId }),
       },
       input.secrets,
       'apple',
@@ -250,20 +257,14 @@ async function patchVersionMeta(
   if (recall(book, 'apple.version_meta')) {
     return;
   }
-  const fields = primaryFields(input.manifest, 'apple');
-  const attributes: Record<string, string> = { releaseType: releaseType(input.release) };
-  if (fields.copyright?.trim()) {
-    attributes.copyright = fields.copyright.trim();
-  }
+  const attributes = appleVersionMetaAttributes(input.manifest, input.release);
   await sendJson(
     input.http,
     {
       method: 'PATCH',
       url: `${API}/v1/appStoreVersions/${versionId}`,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: { type: 'appStoreVersions', id: versionId, attributes },
-      }),
+      body: appleVersionMetaBody(versionId, attributes),
     },
     input.secrets,
     'apple',
@@ -301,7 +302,7 @@ async function writeVersionLocalizations(
       continue;
     }
     const current = existing.get(locale);
-    const attributes = localizationAttributes(fields, locale, !current);
+    const attributes = appleLocalizationAttributes(fields, locale, !current);
     if (current) {
       const id = resourceId(current);
       await sendJson(
@@ -310,9 +311,7 @@ async function writeVersionLocalizations(
           method: 'PATCH',
           url: `${API}/v1/appStoreVersionLocalizations/${id}`,
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            data: { type: 'appStoreVersionLocalizations', id, attributes },
-          }),
+          body: appleLocalizationPatchBody(id, attributes),
         },
         input.secrets,
         'apple',
@@ -327,15 +326,7 @@ async function writeVersionLocalizations(
         method: 'POST',
         url: `${API}/v1/appStoreVersionLocalizations`,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          data: {
-            type: 'appStoreVersionLocalizations',
-            attributes,
-            relationships: {
-              appStoreVersion: { data: { type: 'appStoreVersions', id: versionId } },
-            },
-          },
-        }),
+        body: appleLocalizationCreateBody(attributes, versionId),
       },
       input.secrets,
       'apple',
@@ -405,16 +396,7 @@ async function writeAppInfo(
     if (recall(book, operation)) {
       continue;
     }
-    const attributes: Record<string, string> = {};
-    if (fields.name?.trim()) {
-      attributes.name = fields.name.trim();
-    }
-    if (fields.subtitle?.trim()) {
-      attributes.subtitle = fields.subtitle.trim();
-    }
-    if (fields.privacyPolicyUrl?.trim()) {
-      attributes.privacyPolicyUrl = fields.privacyPolicyUrl.trim();
-    }
+    const attributes = appleAppInfoAttributes(fields);
     if (Object.keys(attributes).length === 0) {
       continue;
     }
@@ -426,9 +408,7 @@ async function writeAppInfo(
           method: 'PATCH',
           url: `${API}/v1/appInfoLocalizations/${currentId}`,
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            data: { type: 'appInfoLocalizations', id: currentId, attributes },
-          }),
+          body: appleAppInfoPatchBody(currentId, attributes),
         },
         input.secrets,
         'apple',
@@ -443,13 +423,7 @@ async function writeAppInfo(
         method: 'POST',
         url: `${API}/v1/appInfoLocalizations`,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          data: {
-            type: 'appInfoLocalizations',
-            attributes: { ...attributes, locale },
-            relationships: { appInfo: { data: { type: 'appInfos', id: infoId } } },
-          },
-        }),
+        body: appleAppInfoCreateBody(attributes, locale, infoId),
       },
       input.secrets,
       'apple',
@@ -522,17 +496,7 @@ async function ensureScreenshotSet(
       method: 'POST',
       url: `${API}/v1/appScreenshotSets`,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: {
-          type: 'appScreenshotSets',
-          attributes: { screenshotDisplayType: display },
-          relationships: {
-            appStoreVersionLocalization: {
-              data: { type: 'appStoreVersionLocalizations', id: localizationId },
-            },
-          },
-        },
-      }),
+      body: appleScreenshotSetBody(display, localizationId),
     },
     input.secrets,
     'apple',
@@ -576,15 +540,7 @@ async function uploadOneScreenshot(
       method: 'POST',
       url: `${API}/v1/appScreenshots`,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: {
-          type: 'appScreenshots',
-          attributes: { fileName, fileSize: bytes.length },
-          relationships: {
-            appScreenshotSet: { data: { type: 'appScreenshotSets', id: setId } },
-          },
-        },
-      }),
+      body: appleScreenshotReserveBody(fileName, bytes.length, setId),
     },
     input.secrets,
     'apple',
@@ -596,20 +552,14 @@ async function uploadOneScreenshot(
   }
   const screenshotId = resourceId(resource);
   await uploadParts(input, attributesOf(resource).uploadOperations, bytes);
-  const checksum = createHash('md5').update(bytes).digest('hex');
+  const checksum = md5Hex(bytes);
   await sendJson(
     input.http,
     {
       method: 'PATCH',
       url: `${API}/v1/appScreenshots/${screenshotId}`,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: {
-          type: 'appScreenshots',
-          id: screenshotId,
-          attributes: { uploaded: true, sourceFileChecksum: checksum },
-        },
-      }),
+      body: appleScreenshotCommitBody(screenshotId, checksum),
     },
     input.secrets,
     'apple',
@@ -670,7 +620,7 @@ async function uploadParts(
     }
     await sendJson(
       input.http,
-      { method, url, headers, body: bytes.subarray(offset, offset + length) },
+      { method, url, headers, body: binarySlice(bytes, offset, length) },
       input.secrets,
       'apple',
       'apple.screenshot_upload',
@@ -701,13 +651,7 @@ async function attachBuild(
         method: 'PATCH',
         url: `${API}/v1/appStoreVersions/${versionId}`,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          data: {
-            type: 'appStoreVersions',
-            id: versionId,
-            relationships: { build: { data: { type: 'builds', id: buildId } } },
-          },
-        }),
+        body: appleAttachBuildBody(versionId, buildId),
       },
       input.secrets,
       'apple',
@@ -779,13 +723,7 @@ async function submitReview(
       method: 'PATCH',
       url: `${API}/v1/reviewSubmissions/${submissionId}`,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: {
-          type: 'reviewSubmissions',
-          id: submissionId,
-          attributes: { submitted: true },
-        },
-      }),
+      body: appleReviewSubmitBody(submissionId),
     },
     input.secrets,
     'apple',
@@ -818,13 +756,7 @@ async function ensureReviewSubmission(
       method: 'POST',
       url: `${API}/v1/reviewSubmissions`,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: {
-          type: 'reviewSubmissions',
-          attributes: { platform: 'IOS' },
-          relationships: { app: { data: { type: 'apps', id: appId } } },
-        },
-      }),
+      body: appleReviewSubmissionBody(appId),
     },
     input.secrets,
     'apple',
@@ -908,15 +840,7 @@ async function ensureReviewItem(
       method: 'POST',
       url: `${API}/v1/reviewSubmissionItems`,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: {
-          type: 'reviewSubmissionItems',
-          relationships: {
-            reviewSubmission: { data: { type: 'reviewSubmissions', id: submissionId } },
-            appStoreVersion: { data: { type: 'appStoreVersions', id: versionId } },
-          },
-        },
-      }),
+      body: appleReviewItemBody(submissionId, versionId),
     },
     input.secrets,
     'apple',
@@ -954,7 +878,7 @@ async function writeReviewDetail(
     });
     return;
   }
-  const attributes = reviewDetailAttributes(contact);
+  const attributes = appleReviewDetailAttributes(contact);
   const existingId = await readReviewDetailId(input, versionId);
   if (existingId) {
     await sendJson(
@@ -963,9 +887,7 @@ async function writeReviewDetail(
         method: 'PATCH',
         url: `${API}/v1/appStoreReviewDetails/${existingId}`,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          data: { type: 'appStoreReviewDetails', id: existingId, attributes },
-        }),
+        body: appleReviewDetailPatchBody(existingId, attributes),
       },
       input.secrets,
       'apple',
@@ -979,15 +901,7 @@ async function writeReviewDetail(
         method: 'POST',
         url: `${API}/v1/appStoreReviewDetails`,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          data: {
-            type: 'appStoreReviewDetails',
-            attributes,
-            relationships: {
-              appStoreVersion: { data: { type: 'appStoreVersions', id: versionId } },
-            },
-          },
-        }),
+        body: appleReviewDetailCreateBody(attributes, versionId),
       },
       input.secrets,
       'apple',
@@ -1026,70 +940,6 @@ async function readReviewDetailId(
   }
 }
 
-function reviewDetailAttributes(contact: StoredReviewContact): Record<string, unknown> {
-  const { contactFirstName, contactLastName } = splitContactName(contact.name);
-  const attributes: Record<string, unknown> = {
-    contactFirstName,
-    contactLastName,
-    contactEmail: contact.email.trim(),
-    contactPhone: contact.phone.trim(),
-  };
-  if (contact.notes?.trim()) {
-    attributes.notes = contact.notes.trim();
-  }
-  if (contact.username?.trim()) {
-    attributes.demoAccountRequired = true;
-    attributes.demoAccountName = contact.username.trim();
-  }
-  return attributes;
-}
-
-function splitContactName(name: string): { contactFirstName: string; contactLastName: string } {
-  const parts = name
-    .trim()
-    .split(/\s+/)
-    .filter((part) => part.length > 0);
-  const contactFirstName = parts[0] ?? name.trim();
-  const contactLastName = parts.length > 1 ? parts.slice(1).join(' ') : contactFirstName;
-  return { contactFirstName, contactLastName };
-}
-
-type StoredReviewContact = {
-  name: string;
-  email: string;
-  phone: string;
-  notes?: string;
-  username?: string;
-};
-
-function readReviewContact(manifest: PacketManifest): StoredReviewContact | undefined {
-  const file = path.join(packetDir(manifest.id), 'review-contact.json');
-  if (existsSync(file)) {
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<StoredReviewContact>;
-    return {
-      name: parsed.name ?? '',
-      email: parsed.email ?? '',
-      phone: parsed.phone ?? '',
-      ...(parsed.notes ? { notes: parsed.notes } : {}),
-      ...(parsed.username ? { username: parsed.username } : {}),
-    };
-  }
-  return fromManifestReview(manifest.review);
-}
-
-function fromManifestReview(review: PacketReview | undefined): StoredReviewContact | undefined {
-  if (!review) {
-    return undefined;
-  }
-  return {
-    name: review.name,
-    email: review.email,
-    phone: review.phone,
-    ...(review.notes ? { notes: review.notes } : {}),
-    ...(review.demoUsername ? { username: review.demoUsername } : {}),
-  };
-}
-
 function pushDemoPasswordStep(manifest: PacketManifest, manual: ManualStep[]): void {
   if (!manifest.requiresLogin && !manifest.review?.demoUsername) {
     return;
@@ -1121,44 +971,6 @@ function privacyChecklist(manifest: PacketManifest): ManualStep {
   };
 }
 
-function localizationAttributes(
-  fields: Record<string, string>,
-  locale: string,
-  includeLocale: boolean,
-): Record<string, string> {
-  const attributes: Record<string, string> = {};
-  if (includeLocale) {
-    attributes.locale = locale;
-  }
-  const names = [
-    'description',
-    'keywords',
-    'promotionalText',
-    'whatsNew',
-    'supportUrl',
-    'marketingUrl',
-  ] as const;
-  for (const name of names) {
-    const value = fields[name]?.trim();
-    if (value) {
-      attributes[name] = value;
-    }
-  }
-  return attributes;
-}
-
-/**
- * Adapter choice for ScreenshotDisplayType. Apple's screenshot specifications
- * page lists pixel sizes and does not name these enum values. Do not treat
- * this function as a confirmed pixel-to-enum map.
- */
-export function appleScreenshotDisplayType(slot: Asset['slot']): string {
-  if (slot === 'apple.ipad') {
-    return IPAD_DISPLAY;
-  }
-  return IPHONE_DISPLAY;
-}
-
 function deliveryState(resource: Record<string, unknown>): string | undefined {
   const delivery = attributesOf(resource).assetDeliveryState;
   if (!delivery || typeof delivery !== 'object') {
@@ -1170,10 +982,6 @@ function deliveryState(resource: Record<string, unknown>): string | undefined {
 function versionState(resource: Record<string, unknown>): string | undefined {
   const attributes = attributesOf(resource);
   return stringField(attributes, 'appVersionState') ?? stringField(attributes, 'appStoreState');
-}
-
-function releaseType(release: 'manual' | 'automatic'): 'MANUAL' | 'AFTER_APPROVAL' {
-  return release === 'automatic' ? 'AFTER_APPROVAL' : 'MANUAL';
 }
 
 function resourceId(resource: Record<string, unknown>): string {
@@ -1201,15 +1009,6 @@ function identityString(manifest: PacketManifest, field: 'bundleId' | 'version')
     return record.version ?? '';
   }
   return record.ios?.bundleId ?? '';
-}
-
-function primaryFields(
-  manifest: PacketManifest,
-  store: 'apple' | 'google',
-): Record<string, string> {
-  const locales = manifest.metadata[store] ?? {};
-  const first = manifest.locales[0];
-  return (first ? locales[first] : undefined) ?? Object.values(locales)[0] ?? {};
 }
 
 function errorText(error: unknown): string {

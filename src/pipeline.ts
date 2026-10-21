@@ -329,7 +329,12 @@ export async function runSubmit(input: {
   const gap = approvalGap(loaded.manifest);
   const results = [];
   for (const store of input.stores) {
-    const plan = planFor(loaded.manifest, store);
+    const plan = planFor(loaded.manifest, store, {
+      release: input.release,
+      playVersionCode: input.playVersionCode,
+      playTrack: input.playTrack,
+      playBundlePath: input.playBundlePath,
+    });
     const key = input.dryRun ? `${input.packetId}:${store}:dry` : `${input.packetId}:${store}`;
     const manualSteps = manualStepsFor(loaded.manifest, store, plan.credentials);
     let status: InternalStatus = 'needs_human';
