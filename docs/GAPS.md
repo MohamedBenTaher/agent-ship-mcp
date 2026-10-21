@@ -236,7 +236,6 @@ Not required to complete the v1 ship path:
 
 - AES-256-GCM vault and `master.key`. DECISIONS 14 closed this for API keys in favor of environment paths. Reopen that decision before building it. Demo-password handling is item 1 above, not a vault.
 - Review-page layout and copy. The page already renders listing, risks, privacy, and the hash.
-- Render time, PNG size, and GIF palette passes.
 - Trademark and competitor warnings. The spec leaves those to the user.
 
 Do not build in the completion plan: hosted watcher, Postgres, Drizzle, BullMQ, Redis, the Next.js share page, Mac, Apple TV, Vision, Watch, Wear, TV, Automotive, XR, iPhone Duo, Kids category, Play Families, Playwright console fallback, OS keychain, and a poller that runs without an MCP session.

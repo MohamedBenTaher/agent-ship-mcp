@@ -18,6 +18,9 @@ import { loadSnapshot, pair } from '../snapshot.js';
 import { containedSize, featureGraphicBox, screenshotBox } from './layout.js';
 
 const MAX_CAPTURE_SCALE = 1.5;
+const PNG_PALETTE_LIMIT = 256;
+
+const fileBytes = new Map<string, Buffer>();
 
 type SatoriNode = {
   type: string;
@@ -43,6 +46,11 @@ export async function renderScreenshots(input: {
   const findings: Finding[] = [];
   const assets: Asset[] = [];
   mkdirSync(input.outputDir, { recursive: true });
+  const iconPromise: Promise<{ asset?: Asset; findings: Finding[] }> = input.stores.includes(
+    'google',
+  )
+    ? inspectPlayIcon(input.project, input.outputDir)
+    : Promise.resolve({ findings: [] });
   const slots: Array<{ slot: AssetSlot; size: [number, number] }> = [];
   if (input.stores.includes('apple') && input.project.platforms.includes('ios')) {
     slots.push({
@@ -62,6 +70,7 @@ export async function renderScreenshots(input: {
       size: pair(snapshot.implementation_choices.play_phone_screenshot_px, 'play phone'),
     });
   }
+  const pending: Array<Promise<Asset & { findings: Finding[] }>> = [];
   for (const capture of input.captures) {
     const captionLocale = capture.captionSharedFrom ?? capture.locale;
     const caption = input.captions.find(
@@ -83,35 +92,22 @@ export async function renderScreenshots(input: {
     }
     findings.push(...captionPolicyFindings(caption.headline, caption.subhead));
     for (const slot of slots) {
-      const rendered = await renderFramed({
-        tokens: input.project.design,
-        capturePath: capture.path,
-        headline: caption.headline,
-        subhead: caption.subhead,
-        width: slot.size[0],
-        height: slot.size[1],
-        feature: false,
-        output: path.join(
-          input.outputDir,
-          `${slot.slot.replace('.', '-')}-${capture.locale}-${capture.id}.png`,
-        ),
-      });
-      findings.push(...rendered.findings);
-      assets.push({
-        slot: slot.slot,
-        locale: capture.locale,
-        path: rendered.path,
-        sha256: sha256(readFileSync(rendered.path)),
-        width: rendered.width,
-        height: rendered.height,
-        format: 'png',
-        hasAlpha: rendered.hasAlpha,
-        captureIds: [capture.id],
-        ...(capture.captionSharedFrom && capture.captionSharedFrom !== capture.locale
-          ? { captionSharedFrom: capture.captionSharedFrom }
-          : {}),
-      });
+      pending.push(
+        renderSlot({
+          project: input.project,
+          capture,
+          caption,
+          slot: slot.slot,
+          size: slot.size,
+          outputDir: input.outputDir,
+        }),
+      );
     }
+  }
+  const [rendered, icon] = await Promise.all([Promise.all(pending), iconPromise]);
+  for (const item of rendered) {
+    findings.push(...item.findings);
+    assets.push(stripFindings(item));
   }
   if (input.stores.includes('google') && input.project.platforms.includes('android')) {
     const target = snapshot.implementation_choices.play_phone_screenshot_count_target;
@@ -129,14 +125,64 @@ export async function renderScreenshots(input: {
       );
     }
   }
-  if (input.stores.includes('google')) {
-    const icon = await inspectPlayIcon(input.project, input.outputDir);
-    if (icon.asset) {
-      assets.push(icon.asset);
-    }
-    findings.push(...icon.findings);
+  if (icon.asset) {
+    assets.push(icon.asset);
   }
+  findings.push(...icon.findings);
   return { assets, findings };
+}
+
+function stripFindings(item: Asset & { findings: Finding[] }): Asset {
+  return {
+    slot: item.slot,
+    locale: item.locale,
+    path: item.path,
+    sha256: item.sha256,
+    width: item.width,
+    height: item.height,
+    format: item.format,
+    hasAlpha: item.hasAlpha,
+    captureIds: item.captureIds,
+    ...(item.captionSharedFrom ? { captionSharedFrom: item.captionSharedFrom } : {}),
+  };
+}
+
+async function renderSlot(input: {
+  project: Project;
+  capture: CaptureInput;
+  caption: CaptionInput;
+  slot: AssetSlot;
+  size: [number, number];
+  outputDir: string;
+}): Promise<Asset & { findings: Finding[] }> {
+  const rendered = await renderFramed({
+    tokens: input.project.design,
+    capturePath: input.capture.path,
+    headline: input.caption.headline,
+    subhead: input.caption.subhead,
+    width: input.size[0],
+    height: input.size[1],
+    feature: false,
+    output: path.join(
+      input.outputDir,
+      `${input.slot.replace('.', '-')}-${input.capture.locale}-${input.capture.id}.png`,
+    ),
+  });
+  return {
+    slot: input.slot,
+    locale: input.capture.locale,
+    path: rendered.path,
+    sha256: sha256(readFileSync(rendered.path)),
+    width: rendered.width,
+    height: rendered.height,
+    format: 'png',
+    hasAlpha: rendered.hasAlpha,
+    captureIds: [input.capture.id],
+    ...(input.capture.captionSharedFrom && input.capture.captionSharedFrom !== input.capture.locale
+      ? { captionSharedFrom: input.capture.captionSharedFrom }
+      : {}),
+    findings: rendered.findings,
+  };
 }
 
 export async function renderFeatureGraphic(input: {
@@ -198,7 +244,7 @@ async function renderFramed(input: {
   if (!font) {
     throw new Error('Design tokens have no font file');
   }
-  const fontData = readFileSync(font.path);
+  const fontData = cachedFile(font.path);
   let captureNode: SatoriNode | undefined;
   if (input.capturePath) {
     const meta = await sharp(input.capturePath).metadata();
@@ -262,21 +308,92 @@ async function renderFramed(input: {
     .png()
     .toBuffer();
   const base = await backgroundLayer(input.tokens, input.width, input.height);
-  const flattened = await sharp(base)
+  const { data, info } = await sharp(base)
     .composite([{ input: foreground, blend: 'over' }])
     .flatten({ background: input.tokens.color.background })
     .removeAlpha()
-    .png()
-    .toBuffer();
-  writeFileSync(input.output, flattened);
-  const meta = await sharp(flattened).metadata();
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const channels = asChannels(info.channels);
+  const encoded = await encodeScreenshotPng(data, {
+    width: info.width,
+    height: info.height,
+    channels,
+  });
+  writeFileSync(input.output, encoded);
   return {
     path: input.output,
-    width: meta.width ?? 0,
-    height: meta.height ?? 0,
-    hasAlpha: Boolean(meta.hasAlpha),
+    width: info.width,
+    height: info.height,
+    hasAlpha: channels === 4,
     findings,
   };
+}
+
+function cachedFile(file: string): Buffer {
+  const hit = fileBytes.get(file);
+  if (hit) {
+    return hit;
+  }
+  const bytes = readFileSync(file);
+  fileBytes.set(file, bytes);
+  return bytes;
+}
+
+function asChannels(channels: number): 1 | 2 | 3 | 4 {
+  switch (channels) {
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+      return channels;
+    default:
+      throw new Error(`Unexpected image channels ${channels}`);
+  }
+}
+
+async function encodeScreenshotPng(
+  raw: Buffer,
+  info: { width: number; height: number; channels: 1 | 2 | 3 | 4 },
+): Promise<Buffer> {
+  const source = () => sharp(raw, { raw: info });
+  const compressed = () => source().png({ compressionLevel: 9, palette: false }).toBuffer();
+  if (!fitsPngPalette(raw, info.channels)) {
+    return compressed();
+  }
+  const paletted = await source()
+    .png({
+      palette: true,
+      quality: 100,
+      dither: 0,
+      compressionLevel: 9,
+      colours: PNG_PALETTE_LIMIT,
+    })
+    .toBuffer();
+  const decoded = await sharp(paletted).raw().toBuffer();
+  if (decoded.length === raw.length && decoded.equals(raw)) {
+    return paletted;
+  }
+  return compressed();
+}
+
+function fitsPngPalette(raw: Buffer, channels: number): boolean {
+  if (channels !== 3 && channels !== 4) {
+    return false;
+  }
+  const seen = new Set<number>();
+  for (let index = 0; index < raw.length; index += channels) {
+    const key = ((raw[index] ?? 0) << 16) | ((raw[index + 1] ?? 0) << 8) | (raw[index + 2] ?? 0);
+    if (channels === 4) {
+      seen.add((key << 8) | (raw[index + 3] ?? 0));
+    } else {
+      seen.add(key);
+    }
+    if (seen.size > PNG_PALETTE_LIMIT) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function frameTree(input: {
@@ -341,7 +458,7 @@ function frameTree(input: {
     });
   }
   if (input.tokens.logo) {
-    const logo = readFileSync(input.tokens.logo.path);
+    const logo = cachedFile(input.tokens.logo.path);
     children.push({
       type: 'img',
       props: {

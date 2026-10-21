@@ -21,10 +21,10 @@ const GIF_BYTE_LIMIT = 15 * 1024 * 1024;
 const GIF_MAX_LONG_SIDE = 1200;
 const FRAME_DELAY_MS = 1000;
 const GIF_PASSES = [
-  { longSide: GIF_MAX_LONG_SIDE, colours: 128 },
-  { longSide: 960, colours: 64 },
-  { longSide: 720, colours: 32 },
-  { longSide: 480, colours: 16 },
+  { longSide: GIF_MAX_LONG_SIDE, colours: 256, dither: 0, effort: 1 },
+  { longSide: 960, colours: 128, dither: 0.5, effort: 4 },
+  { longSide: 720, colours: 64, dither: 0.5, effort: 4 },
+  { longSide: 480, colours: 32, dither: 0, effort: 1 },
 ] as const;
 
 export class LaunchKitRefusal extends Error {
@@ -224,7 +224,7 @@ function extension(format: Asset['format']): string {
   }
 }
 
-async function previewGif(
+export async function previewGif(
   frames: string[],
   background: { r: number; g: number; b: number },
 ): Promise<Preview> {
@@ -236,7 +236,14 @@ async function previewGif(
   }
   let lastBytes = 0;
   for (const pass of GIF_PASSES) {
-    const built = await encodeGif(frames, background, pass.longSide, pass.colours);
+    const built = await encodeGif(
+      frames,
+      background,
+      pass.longSide,
+      pass.colours,
+      pass.dither,
+      pass.effort,
+    );
     lastBytes = built.bytes.length;
     if (built.bytes.length <= GIF_BYTE_LIMIT) {
       return {
@@ -258,42 +265,51 @@ async function encodeGif(
   background: { r: number; g: number; b: number },
   longSide: number,
   colours: number,
+  dither: number,
+  effort: number,
 ): Promise<{ bytes: Buffer; width: number; height: number }> {
-  const fitted = [];
-  for (const frame of frames) {
-    const meta = await sharp(frame).metadata();
-    const size = containedSize(meta.width ?? 1, meta.height ?? 1, longSide, longSide, 1);
-    fitted.push({ frame, width: size.width, height: size.height });
-  }
+  const fitted = await Promise.all(
+    frames.map(async (frame) => {
+      const meta = await sharp(frame).metadata();
+      const size = containedSize(meta.width ?? 1, meta.height ?? 1, longSide, longSide, 1);
+      return { frame, width: size.width, height: size.height };
+    }),
+  );
   const width = Math.max(...fitted.map((item) => item.width));
   const height = Math.max(...fitted.map((item) => item.height));
-  const pages: Buffer[] = [];
-  for (const item of fitted) {
-    const resized = await sharp(item.frame)
-      .resize(item.width, item.height, { fit: 'fill' })
-      .png()
-      .toBuffer();
-    const page = await sharp({
-      create: { width, height, channels: 3, background },
-    })
-      .composite([
-        {
-          input: resized,
-          left: Math.floor((width - item.width) / 2),
-          top: Math.floor((height - item.height) / 2),
-        },
-      ])
-      .flatten({ background })
-      .png()
-      .toBuffer();
-    pages.push(page);
-  }
+  const pages = await Promise.all(
+    fitted.map(async (item) => {
+      const resized = await sharp(item.frame)
+        .resize(item.width, item.height, { fit: 'fill' })
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      return sharp({
+        create: { width, height, channels: 3, background },
+      })
+        .composite([
+          {
+            input: resized.data,
+            raw: {
+              width: resized.info.width,
+              height: resized.info.height,
+              channels: resized.info.channels,
+            },
+            left: Math.floor((width - item.width) / 2),
+            top: Math.floor((height - item.height) / 2),
+          },
+        ])
+        .png({ compressionLevel: 1, palette: false })
+        .toBuffer();
+    }),
+  );
   const bytes = await sharp(pages, { join: { animated: true } })
     .gif({
       delay: pages.map(() => FRAME_DELAY_MS),
       loop: 0,
-      effort: 7,
+      effort,
       colours,
+      dither,
       keepDuplicateFrames: true,
     })
     .toBuffer();
