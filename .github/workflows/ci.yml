@@ -11,13 +11,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           # package.json engines.node is >=22.13. There is no .nvmrc.
-          # Node 22 installs the current 22.x release, which satisfies that range.
+          # The actions run on the Node 24 action runtime. The job still installs Node 22,
+          # which satisfies the engine range. Node 24 is not the package engine.
           node-version: "22"
           cache: npm
 
