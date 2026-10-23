@@ -1,63 +1,73 @@
-# Verification claim: evidence plan and gates
+# Verification evidence: progressive plan for a solo maintainer
 
-This file makes the pre-submission verification claim measurable. It follows [ADR 0001](adr/0001-pre-submit-verification-layer.md): verification informs the approval gate; it does not replace it.
+This plan replaces the earlier "prove quality before anyone can use it" gates with a sequence a solo maintainer can actually run. The claim still has to be measured before it is stated as measured quality; it just does not have to be measured before a `0.x` release exists.
 
 ## The claim
 
 > AgentShipMCP tells a solo React Native or Flutter developer what will block or reject an App Store or Google Play submission before it is submitted, and gives an exact click-path for the steps only a human can finish.
 
-## Gate 1 — Corpus replay (go/no-go for the evidence claim)
+Two parts are always measured together: **recall** of documented rejection causes, and **false blockers** on apps that are known to pass. A claim without both numbers is not evidence.
 
-Corpus: 8–10 real React Native and Flutter app repositories with known store outcomes.
+## Tier 0 — publish gate for `0.x`
 
-- At least 3 rejected versions with the rejection cause documented.
-- At least 3 accepted versions with no known cause.
-- Fixtures may be included as a regression contract but do not count toward the bar.
+A `0.x` npm publish is a beta, not a quality claim. It may ship when all of these are true:
 
-Protocol per repository:
+- [ ] The trust invariants have tests: packet integrity (immutable id, record/disk/asset hash agreement), status provenance, store-confirmed Launch Kit gate, persisted privacy security answers, Play icon format.
+- [ ] `npm test`, `npm run e2e`, and `npm run corpus -- --fixtures-only` are green in CI.
+- [ ] `verify` works against recorded store state and is tested; the live Apple read is labelled **unverified** until Tier 2 runs it.
+- [ ] README and `docs/V1_STATUS.md` say exactly what is shipped, what is dry-run, and what is unmeasured.
+- [ ] The publish note lists the caveats from "Not measured yet" below.
 
-1. Run detect → extract_design → preflight → render → build_metadata → map_store_differences → seal_packet. No submit.
-2. Record every blocker and warning, and any manual overrides.
-3. Score recall against the documented cause and false blockers on accepted apps (warnings do not count).
-4. Record the free `app-store-preflight-skills` rule pack, or fastlane `precheck`, as the baseline column where it can be run.
+See `docs/PUBLISHING.md` for the command checklist.
 
-`fixtures/corpus/corpus.json` holds one entry per app with outcome, documented causes, expected blocker ids, source/provenance, and an optional baseline column. `npm run corpus -- --fixtures-only` runs the fixture corpus in CI; `npm run corpus` also runs `kind: app` entries from a local path. A regression in the expected blocker set, a false blocker on an accepted app, a crash, or recall below the bar exits non-zero.
+## Tier 1 — public-app corpus and documented-cause catalog
 
-Bar: catch at least 80% of documented rejection causes; no false blocker on an accepted app; match or beat the recorded baseline; crash on no app.
+This is the first real evidence layer and does not need app owners or credentials.
 
-Failure: stop claiming measured verification quality and fix the corpus or the rules before shipping the claim.
+**Accepted apps (false-blocker rate).** 6–10 public React Native or Flutter repositories whose apps are verifiably live on a store. The public listing is the provenance; record the repo license. Target: **zero blockers** on every accepted app (warnings are allowed).
 
-## Gate 2 — Read-only store verification
+```bash
+npm run corpus:add -- --app /path/to/app --outcome accepted --listing https://apps.apple.com/app/id000 --license MIT
+npm run corpus
+```
 
-Run `verify` against recorded state for one real app per store, then against live read-only state for the same apps with the developer's own credentials (`AGENTSHIP_ALLOW_LIVE_READ=1`).
+**Documented causes (recall).** Public rejection causes, each with a source URL and a fixture that reproduces it, in `fixtures/corpus/causes.json` (`docs/CORPUS.md` explains the format). Target: catch **at least 80%** of catalogued causes.
 
-Bar: the reported state matches the consoles; version or identity drift becomes a blocker; unreadable state stays a warning and is never reported as success; no store write occurs and the packet hash is unchanged.
+When both exist, generate the tier table from `corpus-report.json` and state: "Catch X of Y documented causes; zero blockers on Z live apps." Until then, say "fixture corpus only".
 
-## Gate 3 — External trial
+## Tier 2 — live read confirmation (any credentialed developer)
 
-Three to five solo developers run verification before a real submission. Record time spent on store preparation versus their previous method, findings they acted on, whether they would use it again, and any trust breach (the tool printed something that was not true).
+One person with an App Store Connect key and/or Play service account runs a read-only check, not necessarily the maintainer:
 
-Bar: at least 3 complete a release, at least 2 would use it again, zero trust breaches.
+```bash
+export AGENTSHIP_ALLOW_LIVE_READ=1
+export AGENTSHIP_APPLE_KEY_ID=... AGENTSHIP_APPLE_ISSUER_ID=... AGENTSHIP_APPLE_KEY_PATH=/path/AuthKey.p8
+npm run verify:live -- --bundle-id com.example.app
+```
 
-## Publish gate
+Bar: the reported state matches the console; no store write occurs; unreadable state is a warning and never reported as success. When this passes, drop the "live read unverified" caveat from the docs. Play remains console/recorded-only because reading track state opens an edit (a write).
 
-Before the npm package is published:
+## Tier 3 — dogfood and beta cohort (1.0)
 
-1. The trust defects in [V1_STATUS.md](V1_STATUS.md) are fixed and tested.
-2. README and the contract do not claim behavior the server does not have.
-3. Gate 1 results are in the repository as a table, not asserted in prose.
+- **Dogfood (n=1):** run the full flow on the maintainer's own app and publish a short case study: findings acted on, time versus the previous method, any trust breach. The repo ships a first-pass command for this (`npm run dogfood -- --app ...`).
+- **Beta cohort (n=3+):** three solo developers run it on a real release and file a beta run report (`.github/ISSUE_TEMPLATE/beta-run-report.md`).
 
-1.0 additionally requires Gate 3.
+Bar for 1.0: at least 3 completed releases, at least 2 would-use-again, **zero trust breaches**; any breach gets a regression test first.
 
-## Kill criteria
+## Not measured yet (ship these caveats with `0.x`)
 
-The 8-week timebox starts when Gate 1 begins.
+- Live store reads are unverified until Tier 2; recorded-read verification is tested.
+- Play pre-submission state is console/recorded-only.
+- The fixture corpus is a regression contract, not measured real-app quality.
+- No external trial has happened; the 1.0 bar is not met.
+- Review outcomes are never predicted.
 
-Stop or pivot the verification claim if any of these is true:
+## Kill / stop criteria
 
-- Gate 1 misses its bar.
-- Gate 2 has no working live read-only demo by week 6.
-- Fewer than 3 external users have completed a release by week 8.
+Stop expanding the claim and fix or narrow it if any of these is true:
+
+- Tier 1 misses the recall bar or shows false blockers on accepted apps.
+- Tier 2 reveals that the live read reports a state that does not match the console.
 - A trust breach is reported and not fixed within one week.
 
-Fallback: keep the live submission product and publish the snapshot, privacy crosswalk, and rule pack as an upstream library or skill instead of a standalone verification layer.
+The fallback remains: keep the live submission product and publish the snapshot, privacy crosswalk, rule pack, and verification checks upstream as a library or skill.

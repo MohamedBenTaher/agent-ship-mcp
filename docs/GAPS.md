@@ -23,7 +23,7 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 | NEEDS_HUMAN_BY_DESIGN | 4 |
 | **Total** | **30** |
 
-Post-merge note (2026-10-23): PR #14 added the read-only pre-submission verification layer, packet integrity, status provenance, privacy security answers, and the corpus harness. Its remaining work is evidence, not code, and is tracked as issues #15 (Gate 2 live confirmation), #16 (Gate 1 real-app corpus), and #17 (Gate 3 external trial). The capability gaps above are unchanged.
+Post-merge note (2026-10-23): PR #14 added the read-only pre-submission verification layer, packet integrity, status provenance, privacy security answers, and the corpus harness. Its remaining work is evidence, not code, and follows the progressive tiers in `docs/VERIFICATION.md`, tracked as issues #15 (Tier 2 live read), #16 (Tier 1 public-app corpus), and #17 (Tier 3 dogfood and beta cohort). The capability gaps above are unchanged.
 
 ## Spec acceptance (SPEC.md "Acceptance")
 
@@ -102,7 +102,7 @@ The read-only verification layer compares packed intent against store state and 
 | Corpus evidence harness and fixture corpus | `fixtures/corpus/corpus.json`, `scripts/corpus.ts`, `src/corpus/manifest.ts`, CI step. |
 | Decision record | `docs/adr/0001-pre-submit-verification-layer.md`. |
 
-Evidence gates that still need a human: [#15](https://github.com/MohamedBenTaher/agent-ship-mcp/issues/15), [#16](https://github.com/MohamedBenTaher/agent-ship-mcp/issues/16), [#17](https://github.com/MohamedBenTaher/agent-ship-mcp/issues/17).
+Evidence tiers that still need a human: [#15](https://github.com/MohamedBenTaher/agent-ship-mcp/issues/15) live read, [#16](https://github.com/MohamedBenTaher/agent-ship-mcp/issues/16) public-app corpus, [#17](https://github.com/MohamedBenTaher/agent-ship-mcp/issues/17) dogfood and beta cohort. The `0.x` publish checklist is in `docs/PUBLISHING.md`.
 
 ## Build to complete
 

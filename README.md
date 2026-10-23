@@ -52,7 +52,23 @@ After publish, the same bin is:
 
 `npx -y agentship-mcp` installs that published package. It is not on the registry yet.
 
+## Try it on your app first
+
+If you have an app that already builds, get a first-pass report before wiring the MCP client:
+
+```bash
+npm install
+npm run build
+npm run dogfood -- --app /absolute/path/to/your/app
+# optional: add real screenshots for the render checks
+npm run dogfood -- --app /absolute/path/to/your/app --captures /absolute/path/to/screenshots
+```
+
+It detects the framework, reads identity and design from static files, runs preflight and the metadata draft, renders any supplied screenshots, and writes `dogfood-report.md` with every blocker, warning, and next step. It does not seal, submit, or contact a store. The report lists the exact MCP tool order to use in Cursor or Claude Code once the blockers are fixed.
+
 ## Publish
+
+`0.x` is a beta: it makes no measured real-app quality claim yet. The checklist, the caveats to put in the release note, and the post-publish steps are in [docs/PUBLISHING.md](docs/PUBLISHING.md); the evidence plan is [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 Publishing is a registry action by the package owner. From a clean checkout of the version you want to release:
 
@@ -128,7 +144,7 @@ npm run e2e
 npm run corpus -- --fixtures-only
 ```
 
-`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, Launch Kit export, the pre-submission review page, and live submit with a mocked HTTP client. No test calls Apple or Google. `npm run corpus -- --fixtures-only` scores documented rejection causes and false blockers from `fixtures/corpus/corpus.json`; `npm run corpus` also runs dated `kind: app` entries. `npm run e2e` builds, then starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit → review page against `fixtures/react-native-basic` and `fixtures/flutter-basic`. `npm run bench:render` times that Harbor render and prints PNG and GIF bytes. `npm run smoke:live` is the manual credential check. Neither bench nor the live smoke is part of CI.
+`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, Launch Kit export, the pre-submission review page, and live submit with a mocked HTTP client. No test calls Apple or Google. `npm run corpus -- --fixtures-only` scores documented rejection causes and false blockers from `fixtures/corpus/corpus.json`; `npm run corpus` also runs dated `kind: app` entries, and `npm run corpus:add` appends one with a store listing or a documented cause. `npm run verify:live -- --bundle-id <id>` is the manual read-only live check for a credentialed developer (`AGENTSHIP_ALLOW_LIVE_READ=1`). `npm run dogfood -- --app <path>` is the local first pass and is not part of CI. `npm run e2e` builds, then starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit → review page against `fixtures/react-native-basic` and `fixtures/flutter-basic`. `npm run bench:render` times that Harbor render and prints PNG and GIF bytes. `npm run smoke:live` is the manual credential check. Neither bench nor the live smoke is part of CI.
 
 ## Pipeline
 
@@ -168,6 +184,7 @@ v1 is built for one app on one machine. It is the wrong tool for a release team 
 - It does not create Apple or Google accounts, and it does not ask for those account passwords.
 - It does not file privacy answers the developer has not confirmed.
 - It does not report a store submission that did not happen.
+- It does not claim measured real-app verification quality before Tier 1 evidence exists; the release note carries that caveat.
 
 The full boundary is in [the spec](docs/SPEC.md#anti-jobs) and [decisions](DECISIONS.md).
 
@@ -181,6 +198,8 @@ The full boundary is in [the spec](docs/SPEC.md#anti-jobs) and [decisions](DECIS
 | [fixtures/corpus/](fixtures/corpus/) | Corpus manifest: documented outcomes, expected blockers, baseline column. |
 | [GLOSSARY.md](GLOSSARY.md) | Canonical vocabulary for the contract, review gate, and verification layer. |
 | [docs/adr/](docs/adr/) | Decisions that changed the product's shape. |
+| [docs/CORPUS.md](docs/CORPUS.md) | How to add accepted apps and documented causes to the corpus. |
+| [docs/PUBLISHING.md](docs/PUBLISHING.md) | The `0.x` beta publish checklist and caveats. |
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | Verification evidence plan and gates. |
 | [docs/SPEC.md](docs/SPEC.md) | Product contract. Features, gates, v1 scope, anti-jobs. |
 | [docs/TECHNICAL_RECOMMENDATIONS.md](docs/TECHNICAL_RECOMMENDATIONS.md) | Stack, MCP tools, data model, milestones. |
@@ -200,6 +219,12 @@ The full boundary is in [the spec](docs/SPEC.md#anti-jobs) and [decisions](DECIS
 ## Fact discipline
 
 Store rules change, and two sections of the same Apple page currently disagree about which iPhone screenshot class is required. That conflict is recorded, not smoothed over, in the [snapshot](docs/requirements/snapshot.yaml) and in [store differences](docs/STORE_DIFFERENCES.md). The implementation renders `1206×2622` and keeps the class mismatch as a warning.
+
+## Beta testers wanted
+
+The first `0.x` release is a beta. If you are shipping a React Native or Flutter app and want a second pair of eyes before submission, try `npm run dogfood -- --app <path>` or the full MCP flow, then file a [beta run report](.github/ISSUE_TEMPLATE/beta-run-report.md). What is useful to the project: a real blocker it caught, a finding that was wrong, time saved, and any trust breach (a store action or state printed that did not happen). Zero trust breaches is the bar for 1.0.
+
+Tracking issues: [#16 Tier 1 public-app evidence](https://github.com/MohamedBenTaher/agent-ship-mcp/issues/16) · [#15 Tier 2 live read](https://github.com/MohamedBenTaher/agent-ship-mcp/issues/15) · [#17 Tier 3 trial / 1.0](https://github.com/MohamedBenTaher/agent-ship-mcp/issues/17).
 
 ## License
 

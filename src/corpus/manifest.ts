@@ -261,3 +261,108 @@ function stringArray(value: unknown, at: string): string[] {
   }
   return value as string[];
 }
+export const CAUSES_SCHEMA = 'agentship.causes.v1';
+
+export type DocumentedCauseStore = 'apple' | 'google' | 'both';
+
+export type DocumentedCause = {
+  id: string;
+  store: DocumentedCauseStore;
+  cause: string;
+  source: { title: string; url: string; fetchedAt: string };
+  expectedBlockerIds: string[];
+  /** A fixture under fixtures/ that reproduces the documented cause. */
+  fixture: string;
+};
+
+export type CauseCatalog = { schema: typeof CAUSES_SCHEMA; causes: DocumentedCause[] };
+
+export function loadCauses(file: string, fixturesRoot: string): CauseCatalog {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    throw new Error(`causes: ${file} is not readable JSON (${String(error)})`);
+  }
+  return validateCauses(parsed, fixturesRoot);
+}
+
+export function validateCauses(value: unknown, fixturesRoot: string): CauseCatalog {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('causes: the catalog must be a JSON object');
+  }
+  const record = value as Record<string, unknown>;
+  if (record.schema !== CAUSES_SCHEMA) {
+    throw new Error(`causes: schema must be "${CAUSES_SCHEMA}"`);
+  }
+  if (!Array.isArray(record.causes) || record.causes.length === 0) {
+    throw new Error('causes: causes must be a non-empty array');
+  }
+  const seen = new Set<string>();
+  const causes = record.causes.map((item, index) => {
+    const at = `causes.causes[${index}]`;
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      throw new Error(`${at} must be an object`);
+    }
+    const cause = item as Record<string, unknown>;
+    const id = causeFieldString(cause.id, `${at}.id`);
+    if (seen.has(id)) {
+      throw new Error(`${at}.id "${id}" is duplicated`);
+    }
+    seen.add(id);
+    const store: DocumentedCauseStore | undefined =
+      cause.store === 'apple' || cause.store === 'google' || cause.store === 'both'
+        ? cause.store
+        : undefined;
+    if (!store) {
+      throw new Error(`${at}.store must be "apple", "google", or "both"`);
+    }
+    const source = cause.source as Record<string, unknown> | undefined;
+    if (!source || typeof source.title !== 'string' || typeof source.url !== 'string') {
+      throw new Error(`${at}.source needs title and url`);
+    }
+    if (!/^https?:\/\//.test(source.url)) {
+      throw new Error(`${at}.source.url must be an http(s) URL`);
+    }
+    if (typeof source.fetchedAt !== 'string' || Number.isNaN(Date.parse(source.fetchedAt))) {
+      throw new Error(`${at}.source.fetchedAt must be an ISO date`);
+    }
+    const fixture = causeFieldString(cause.fixture, `${at}.fixture`);
+    if (!existsSync(path.join(fixturesRoot, fixture))) {
+      throw new Error(`${at}.fixture "${fixture}" does not exist under ${fixturesRoot}`);
+    }
+    const expectedBlockerIds = causeStringArray(
+      cause.expectedBlockerIds,
+      `${at}.expectedBlockerIds`,
+    );
+    if (expectedBlockerIds.length === 0) {
+      throw new Error(`${at} needs at least one expectedBlockerIds entry`);
+    }
+    return {
+      id,
+      store,
+      cause: causeFieldString(cause.cause, `${at}.cause`),
+      source: { title: source.title, url: source.url, fetchedAt: source.fetchedAt },
+      expectedBlockerIds,
+      fixture,
+    };
+  });
+  return { schema: CAUSES_SCHEMA, causes };
+}
+
+function causeFieldString(value: unknown, at: string): string {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`${at} must be a non-empty string`);
+  }
+  return value;
+}
+
+function causeStringArray(value: unknown, at: string): string[] {
+  if (
+    !Array.isArray(value) ||
+    value.some((item) => typeof item !== 'string' || item.trim() === '')
+  ) {
+    throw new Error(`${at} must be an array of non-empty strings`);
+  }
+  return value as string[];
+}

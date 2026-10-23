@@ -29,3 +29,6 @@ corpus-report.json
 
 # Local npm cache used by sandboxed installs
 .npm-cache/
+
+# Local dogfood report
+dogfood-report.md

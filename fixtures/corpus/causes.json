@@ -1,0 +1,77 @@
+{
+  "schema": "agentship.causes.v1",
+  "causes": [
+    {
+      "id": "missing-privacy-policy-url",
+      "store": "both",
+      "cause": "Submission rejected or blocked because no privacy policy URL was filed for an app that collects data.",
+      "source": {
+        "title": "Apple App Review Guidelines 5.1.1 / Play Data safety help",
+        "url": "https://developer.apple.com/app-store/review/guidelines/",
+        "fetchedAt": "2026-10-23"
+      },
+      "expectedBlockerIds": ["apple.privacy_policy_url.missing", "google.privacy_policy_url.missing"],
+      "fixture": "rn-gaps"
+    },
+    {
+      "id": "empty-ios-purpose-string",
+      "store": "apple",
+      "cause": "A protected API is used but its purpose string is empty, which is an automatic review failure.",
+      "source": {
+        "title": "Apple App Review Guidelines 5.1.1",
+        "url": "https://developer.apple.com/app-store/review/guidelines/",
+        "fetchedAt": "2026-10-23"
+      },
+      "expectedBlockerIds": ["apple.permission_reason.missing"],
+      "fixture": "rn-gaps"
+    },
+    {
+      "id": "missing-support-url",
+      "store": "apple",
+      "cause": "Apple requires a support URL on the version information page.",
+      "source": {
+        "title": "App Store Connect version information reference",
+        "url": "https://developer.apple.com/help/app-store-connect/reference/version-information/",
+        "fetchedAt": "2026-10-23"
+      },
+      "expectedBlockerIds": ["apple.support_url.missing"],
+      "fixture": "rn-gaps"
+    },
+    {
+      "id": "ranking-or-price-claim",
+      "store": "apple",
+      "cause": "Ranking or price claims in listing copy are a documented rejection cause.",
+      "source": {
+        "title": "Apple product page guidance / Play metadata policy",
+        "url": "https://support.google.com/googleplay/android-developer/answer/9898842",
+        "fetchedAt": "2026-10-23"
+      },
+      "expectedBlockerIds": ["metadata.title_claim"],
+      "fixture": "rn-gaps"
+    },
+    {
+      "id": "required-listing-metadata-missing",
+      "store": "both",
+      "cause": "A required listing field (description, keywords, or a required store field) is empty.",
+      "source": {
+        "title": "App Store Connect version information reference",
+        "url": "https://developer.apple.com/help/app-store-connect/reference/version-information/",
+        "fetchedAt": "2026-10-23"
+      },
+      "expectedBlockerIds": ["metadata.required.missing"],
+      "fixture": "rn-gaps"
+    },
+    {
+      "id": "missing-required-play-graphics",
+      "store": "google",
+      "cause": "Play requires the 512 icon and the feature graphic before publishing.",
+      "source": {
+        "title": "Google Play preview assets guidance",
+        "url": "https://support.google.com/googleplay/android-developer/answer/9866151",
+        "fetchedAt": "2026-10-23"
+      },
+      "expectedBlockerIds": ["asset.play_icon"],
+      "fixture": "rn-gaps"
+    }
+  ]
+}

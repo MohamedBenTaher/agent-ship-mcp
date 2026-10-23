@@ -115,7 +115,7 @@ These stay `needs_human` because the public write was not verified, or the packe
 16. **Packet integrity.** A sealed packet is refused when its stored record, disk manifest, or asset bytes do not hash to the packet id; `get_packet`, `export_launch_kit`, and a reseal report a typed `packet.hash_mismatch` or `packet.not_immutable`. Sealing writes owner-only directories and files (0700/0600) and verifies every copied asset and capture hash.
 17. **Privacy security answers.** `map_store_differences` persists the encryption-in-transit and deletion-mechanism answers, and seal stores them on the packet under `privacy.security` and uses them for the Play Data Safety CSV. A child packet inherits the parent's answers unless it supplies new ones.
 18. **Play icon format.** The Play icon check requires `format: png` in addition to 512×512, alpha, and the 1024 KB cap, so a JPEG or mislabelled file is a blocker instead of passing on dimensions and alpha alone.
-19. **Corpus evidence.** `fixtures/corpus/corpus.json` records dated apps with documented outcomes and expected blocker ids; `npm run corpus -- --fixtures-only` scores recall, false blockers, crashes, and the recorded baseline in CI. It is a regression contract, not Gate 1 evidence.
+19. **Corpus evidence.** `fixtures/corpus/corpus.json` records dated apps with documented outcomes and expected blocker ids; `npm run corpus -- --fixtures-only` scores recall, false blockers, crashes, and the recorded baseline in CI. It is a regression contract, not Tier 1 evidence; see `docs/VERIFICATION.md`.
 
 ## Package
 
