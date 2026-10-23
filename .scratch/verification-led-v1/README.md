@@ -1,6 +1,6 @@
 # Verification-led v1: ticket history
 
-These tickets were the plan for the parallel verification-led branch. The unique work was salvaged onto the live-submission `main` in **PR #14** (merged 2026-10-23, commit `18e9c20`); the rest of that branch is kept on `main`'s earlier history and in the PR.
+These tickets were the plan for a parallel verification-led branch. The unique work was salvaged onto the live-submission `main` in **PR #14** (squash-merged 2026-10-23, commit `18e9c20`). The rest of that branch was intentionally not merged: its remote branch has been retired, so the outcomes below are the record.
 
 The tracker below maps each ticket to what happened. Do not reopen a delivered ticket to redo the work; open a new issue against current `main` instead.
 
