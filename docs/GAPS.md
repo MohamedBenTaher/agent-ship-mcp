@@ -23,6 +23,8 @@ Later milestones named in the spec (hosted watcher, share page, Mac/TV/Watch/Wea
 | NEEDS_HUMAN_BY_DESIGN | 4 |
 | **Total** | **30** |
 
+Post-merge note (2026-10-23): PR #14 added the read-only pre-submission verification layer, packet integrity, status provenance, privacy security answers, and the corpus harness. Its remaining work is evidence, not code, and is tracked as issues #15 (Gate 2 live confirmation), #16 (Gate 1 real-app corpus), and #17 (Gate 3 external trial). The capability gaps above are unchanged.
+
 ## Spec acceptance (SPEC.md "Acceptance")
 
 | # | Check | Result |
@@ -85,6 +87,22 @@ Checked on this tree after `npm ci` and `npm run build` (Node v22.23.3).
 | Lifecycle | `prepack` runs `npm run build`. `dist/` stays gitignored. `npm pack` from a clean `dist/` still contains the bin. |
 
 CI packs the tarball and launches it. It does not publish. The owner publishes with `npm publish`. `npm view agentship-mcp` stays 404 until that command succeeds.
+
+## Pre-submission verification layer (merged in #14)
+
+The read-only verification layer compares packed intent against store state and the current snapshot before the review and submit path. It does not replace the approval gate.
+
+| Piece | Where |
+| --- | --- |
+| `verify` tool | `src/verify/verify.ts`, `src/tools/verify.ts`; documented in `docs/V1_STATUS.md` and `docs/VERIFICATION.md`. |
+| Store reader (live Apple read; recorded payloads; Play unreadable without an edit) | `src/stores/reader.ts`. |
+| Status provenance and store-confirmed Launch Kit gate | `src/db.ts`, `src/pipeline.ts`, `GLOSSARY.md`. |
+| Packet integrity (immutable ids, record/disk/asset hash agreement, owner-only files) | `src/packet/integrity.ts`, `src/packet/seal.ts`, `src/launch/kit.ts`. |
+| Privacy security answers persisted to the packet and Play CSV | `src/packet/seal.ts`, `src/privacy/project.ts`. |
+| Corpus evidence harness and fixture corpus | `fixtures/corpus/corpus.json`, `scripts/corpus.ts`, `src/corpus/manifest.ts`, CI step. |
+| Decision record | `docs/adr/0001-pre-submit-verification-layer.md`. |
+
+Evidence gates that still need a human: [#15](https://github.com/MohamedBenTaher/agent-ship-mcp/issues/15), [#16](https://github.com/MohamedBenTaher/agent-ship-mcp/issues/16), [#17](https://github.com/MohamedBenTaher/agent-ship-mcp/issues/17).
 
 ## Build to complete
 
