@@ -45,6 +45,9 @@ export async function useHome(): Promise<string> {
   const home = await mkdtemp(path.join(tmpdir(), 'agentship-home-'));
   process.env.AGENTSHIP_HOME = home;
   delete process.env.AGENTSHIP_MOCK_STATES;
+  delete process.env.AGENTSHIP_RECORDED_STATES;
+  delete process.env.AGENTSHIP_STORE_FIXTURES;
+  delete process.env.AGENTSHIP_ALLOW_LIVE_READ;
   delete process.env.AGENTSHIP_ALLOW_LIVE_WRITE;
   delete process.env.AGENTSHIP_APPLE_KEY_ID;
   delete process.env.AGENTSHIP_APPLE_ISSUER_ID;

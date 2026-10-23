@@ -22,10 +22,12 @@ import {
   type Finding,
   INTERNAL_STATUSES,
   type InternalStatus,
+  isStoreConfirmedSource,
   type MetadataDraft,
   type PacketManifest,
   type PolicyAnswers,
   type Project,
+  type StatusSource,
   type Store,
   sha256,
 } from './domain.js';
@@ -238,7 +240,12 @@ export function runMapDifferences(input: {
 }): ReturnType<typeof projectPrivacy> {
   const mapped = projectPrivacy(input);
   if (input.projectRoot) {
-    saveWork(projectKey(path.resolve(input.projectRoot)), 'practices', input.practices);
+    const key = projectKey(path.resolve(input.projectRoot));
+    saveWork(key, 'practices', input.practices);
+    saveWork(key, 'privacyAnswers', {
+      encryptionInTransit: input.encryptionInTransit,
+      deletionMechanism: input.deletionMechanism,
+    });
   }
   return mapped;
 }
@@ -265,6 +272,10 @@ export async function runSeal(input: {
   const captures =
     loadWork<Array<{ id: string; locale: string; sourcePath: string }>>(key, 'captures') ?? [];
   const practices = loadWork<DataPractice[]>(key, 'practices') ?? [];
+  const privacyAnswers = loadWork<{
+    encryptionInTransit?: boolean;
+    deletionMechanism?: boolean;
+  }>(key, 'privacyAnswers');
   const parent = input.parentPacketId ? loadPacket(input.parentPacketId)?.manifest : undefined;
   const sealed = await sealPacket({
     project,
@@ -275,6 +286,10 @@ export async function runSeal(input: {
     assets,
     captures,
     practices,
+    encryptionInTransit:
+      privacyAnswers?.encryptionInTransit ?? parent?.privacy.security.encryptionInTransit,
+    deletionMechanism:
+      privacyAnswers?.deletionMechanism ?? parent?.privacy.security.deletionMechanism,
     confirmCopy: input.confirmCopy,
     confirmPrivacy: input.confirmPrivacy,
     requiresLogin: input.requiresLogin,
@@ -446,6 +461,7 @@ type MonitorState = {
   store: Store;
   internal: InternalStatus;
   raw: string;
+  source: StatusSource;
   changed: boolean;
   terminal: boolean;
   credentialsNeeded: boolean;
@@ -483,14 +499,20 @@ async function pollPacket(
   let retryAfterMs: number | undefined;
   for (const store of manifest.stores) {
     const script = process.env.AGENTSHIP_MOCK_STATES;
+    const recorded = process.env.AGENTSHIP_RECORDED_STATES;
     const credentialsNeeded = store === 'apple' ? !appleCredsFromEnv() : !playCredsFromEnv();
     let raw = 'local';
-    let source: 'mock' | 'local' | 'store' = 'local';
+    let source: StatusSource = 'local';
     let internal: InternalStatus = credentialsNeeded ? 'needs_human' : 'unknown';
     if (script) {
       const index = statusCount(manifest.id, store);
       raw = mockRaw(script, store, index);
-      source = 'mock';
+      source = 'rehearsal';
+      internal = mockInternal(store, raw);
+    } else if (recorded) {
+      const index = statusCount(manifest.id, store);
+      raw = mockRaw(recorded, store, index);
+      source = 'recorded';
       internal = mockInternal(store, raw);
     } else if (!credentialsNeeded && listSubmitSteps(manifest.id, store).length > 0) {
       const polled = await pollLiveStore({
@@ -502,7 +524,7 @@ async function pollPacket(
       if (polled) {
         raw = polled.raw;
         internal = polled.internal;
-        source = 'store';
+        source = 'live';
         if (polled.retryAfterMs !== undefined) {
           retryAfterMs =
             retryAfterMs === undefined
@@ -516,16 +538,18 @@ async function pollPacket(
       store,
       internal,
       raw,
-      payloadHash: sha256(`${store}:${raw}:${internal}`),
+      source,
+      payloadHash: sha256(`${store}:${source}:${raw}:${internal}`),
     });
     states.push({
       store,
       internal,
       raw,
+      source,
       changed,
       terminal: isConfirmTerminal(internal),
       credentialsNeeded: source === 'local' && credentialsNeeded,
-      launchKit: launchKitAllowed(internal),
+      launchKit: isStoreConfirmedSource(source) && launchKitAllowed(internal),
     });
   }
   return retryAfterMs === undefined ? { states } : { states, retryAfterMs };
@@ -697,7 +721,7 @@ export function runRecordReviewDecision(input: {
 
 export function getPacket(packetId: string): {
   manifest: PacketManifest;
-  status: Array<{ store: string; internal: string; raw: string }>;
+  status: Array<{ store: string; internal: string; raw: string; source: string }>;
 } {
   const loaded = loadPacket(packetId);
   if (!loaded) {
@@ -721,22 +745,30 @@ export async function runExportLaunchKit(packetId: string): Promise<LaunchKitRes
 
 function launchKitRefusalDetail(
   manifest: PacketManifest,
-  status: Array<{ store: string; internal: string }>,
+  status: Array<{ store: string; internal: string; source: string }>,
 ): string | undefined {
   if (manifest.stage !== 'sealed') {
     return `still ${manifest.stage}`;
   }
   const ready = manifest.stores.every((store) => {
-    const internal = knownStatus(status.find((item) => item.store === store)?.internal);
-    return internal !== undefined && launchKitAllowed(internal);
+    const row = status.find((item) => item.store === store);
+    const internal = knownStatus(row?.internal);
+    return (
+      internal !== undefined &&
+      launchKitAllowed(internal) &&
+      isStoreConfirmedSource(row?.source ?? '')
+    );
   });
   if (ready) {
     return undefined;
   }
   const listed = manifest.stores
-    .map((store) => `${store}=${status.find((item) => item.store === store)?.internal ?? 'none'}`)
+    .map((store) => {
+      const row = status.find((item) => item.store === store);
+      return `${store}=${row?.internal ?? 'none'} (${row?.source ?? 'none'})`;
+    })
     .join(', ');
-  return `not approved (${listed})`;
+  return `not approved by a store (${listed}). A rehearsal or local status cannot approve a Launch Kit`;
 }
 
 function knownStatus(value: string | undefined): InternalStatus | undefined {

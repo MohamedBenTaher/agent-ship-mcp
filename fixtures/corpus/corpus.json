@@ -1,0 +1,92 @@
+{
+  "schema": "agentship.corpus.v1",
+  "entries": [
+    {
+      "id": "rn-basic-accepted",
+      "kind": "fixture",
+      "fixture": "react-native-basic",
+      "framework": "react-native",
+      "outcome": "accepted",
+      "documentedCauses": [],
+      "expectedBlockerIds": [],
+      "baseline": null
+    },
+    {
+      "id": "flutter-basic-accepted",
+      "kind": "fixture",
+      "fixture": "flutter-basic",
+      "framework": "flutter",
+      "outcome": "accepted",
+      "documentedCauses": [],
+      "expectedBlockerIds": [],
+      "baseline": null
+    },
+    {
+      "id": "rn-gaps-rejected",
+      "kind": "fixture",
+      "fixture": "rn-gaps",
+      "framework": "react-native",
+      "outcome": "rejected",
+      "documentedCauses": [
+        "missing privacy policy URL on both stores",
+        "missing support URL",
+        "empty iOS camera purpose string",
+        "missing Play icon",
+        "splash file named but absent",
+        "ranking claim in the generated subtitle (denylist)",
+        "required metadata missing"
+      ],
+      "expectedBlockerIds": [
+        "apple.permission_reason.missing",
+        "apple.privacy_policy_url.missing",
+        "apple.support_url.missing",
+        "asset.play_icon",
+        "design.splash.missing",
+        "google.privacy_policy_url.missing",
+        "metadata.required.missing",
+        "metadata.title_claim"
+      ],
+      "baseline": null
+    },
+    {
+      "id": "dynamic-rn-rejected",
+      "kind": "fixture",
+      "fixture": "dynamic-rn",
+      "framework": "react-native",
+      "outcome": "rejected",
+      "documentedCauses": [
+        "identity lives in app.config.ts, which the adapter will not execute",
+        "unresolved identity leaves required platform ids missing",
+        "no design tokens or icon resolve, so required assets are missing",
+        "metadata sourcing is ungrounded without a readable project description"
+      ],
+      "expectedBlockerIds": [
+        "project.identity.dynamic_config",
+        "project.identity.android",
+        "project.identity.ios",
+        "asset.capture.missing",
+        "asset.play_icon",
+        "apple.privacy_policy_url.missing",
+        "apple.support_url.missing",
+        "google.privacy_policy_url.missing",
+        "metadata.copy.ungrounded",
+        "metadata.required.missing"
+      ],
+      "baseline": null
+    },
+    {
+      "id": "ambiguous-rejected",
+      "kind": "fixture",
+      "fixture": "ambiguous",
+      "framework": "react-native",
+      "outcome": "rejected",
+      "documentedCauses": [
+        "the repo matches both React Native and Flutter"
+      ],
+      "expectedBlockerIds": [
+        "project.framework.ambiguous"
+      ],
+      "baseline": null
+    }
+  ]
+}

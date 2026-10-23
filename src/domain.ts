@@ -42,6 +42,13 @@ export const INTERNAL_STATUSES = [
 ] as const;
 export type InternalStatus = (typeof INTERNAL_STATUSES)[number];
 
+export const STATUS_SOURCES = ['live', 'recorded', 'rehearsal', 'local'] as const;
+export type StatusSource = (typeof STATUS_SOURCES)[number];
+
+export function isStoreConfirmedSource(source: string): boolean {
+  return source === 'live' || source === 'recorded';
+}
+
 export function assertNever(value: never, label: string): never {
   throw new Error(`${label}: unexpected value ${JSON.stringify(value)}`);
 }
@@ -222,6 +229,8 @@ export type PacketManifest = {
   consoleChecklist: ConsoleChecklistItem[];
   privacy: {
     practices: DataPractice[];
+    /** Play security answers supplied by the developer; persisted into the CSV. */
+    security: { encryptionInTransit?: boolean; deletionMechanism?: boolean };
     appleSheet: Record<string, unknown>;
     playCsv: string;
     confirmed: boolean;

@@ -28,6 +28,7 @@ const EXPECTED_TOOLS = [
   'rescue',
   'seal_packet',
   'submit',
+  'verify',
 ];
 
 async function main(): Promise<void> {

@@ -23,6 +23,7 @@
     "lint": "biome check .",
     "test": "node --disable-warning=ExperimentalWarning --import tsx --test test/**/*.test.ts",
     "e2e": "npm run build && node --disable-warning=ExperimentalWarning --import tsx scripts/e2e.ts",
+    "corpus": "node --disable-warning=ExperimentalWarning --import tsx scripts/corpus.ts",
     "bench:render": "node --disable-warning=ExperimentalWarning --import tsx scripts/bench-render.ts",
     "smoke:live": "node --disable-warning=ExperimentalWarning --import tsx scripts/live-smoke.ts",
     "start": "node --disable-warning=ExperimentalWarning dist/index.js"

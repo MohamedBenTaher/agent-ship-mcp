@@ -134,7 +134,8 @@ describe('export_launch_kit', () => {
     );
     assert.equal(existsSync(path.join(sealed.dir, 'launch-kit')), false);
 
-    process.env.AGENTSHIP_MOCK_STATES = 'apple=PENDING_DEVELOPER_RELEASE,google=inProgress';
+    delete process.env.AGENTSHIP_MOCK_STATES;
+    process.env.AGENTSHIP_RECORDED_STATES = 'apple=PENDING_DEVELOPER_RELEASE,google=inProgress';
     const monitored = await runMonitor(sealed.packetId);
     assert.equal(monitored.states.find((state) => state.store === 'apple')?.internal, 'approved');
     assert.equal(
@@ -142,7 +143,7 @@ describe('export_launch_kit', () => {
       'PENDING_DEVELOPER_RELEASE',
     );
     assert.equal(monitored.states.find((state) => state.store === 'google')?.internal, 'approved');
-    delete process.env.AGENTSHIP_MOCK_STATES;
+    delete process.env.AGENTSHIP_RECORDED_STATES;
 
     const result = await runExportLaunchKit(sealed.packetId);
     assert.equal(result.dir, path.join(sealed.dir, 'launch-kit'));

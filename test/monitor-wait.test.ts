@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { savePacket, saveSubmitStep, statusCount } from '../src/db.js';
 import { hashManifest, type PacketManifest } from '../src/domain.js';
+import { packetDir } from '../src/home.js';
 import type { Clock } from '../src/monitor/wait.js';
 import {
   applyJitter,
@@ -230,6 +231,9 @@ function saveMonitorPacket(stores: Array<'apple' | 'google'>): PacketManifest {
   } as PacketManifest;
   const manifest = { ...draft, id: hashManifest(draft) };
   savePacket('monitor', manifest);
+  const dir = packetDir(manifest.id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;
 }
 
