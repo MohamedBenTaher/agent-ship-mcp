@@ -1,7 +1,12 @@
 import { chmodSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import type { PacketManifest, Project } from './domain.js';
+import { hashManifest, type PacketManifest, type Project, type StatusSource } from './domain.js';
 import { dbPath } from './home.js';
+import {
+  assertManifestMatchesId,
+  assertPacketFilesMatchRecord,
+  PacketIntegrityError,
+} from './packet/integrity.js';
 
 const SCHEMA = `
 create table if not exists projects (
@@ -48,6 +53,7 @@ create table if not exists status_events (
   internal_status text not null,
   raw_status text not null,
   payload_hash text not null,
+  source text not null default 'local',
   created_at text not null
 );
 create table if not exists review_decisions (
@@ -88,6 +94,9 @@ export function withDb<T>(fn: (db: DatabaseSync) => T): T {
 function migrate(db: DatabaseSync): void {
   if (!projectColumnNames(db).has('work_json')) {
     db.exec("alter table projects add column work_json text not null default '{}'");
+  }
+  if (!statusColumnNames(db).has('source')) {
+    db.exec("alter table status_events add column source text not null default 'local'");
   }
   if (!tableNameList(db).includes('work_items')) {
     return;
@@ -170,6 +179,11 @@ function foldWorkItems(db: DatabaseSync): void {
 
 function projectColumnNames(db: DatabaseSync): Set<string> {
   const rows = db.prepare('pragma table_info(projects)').all() as Array<{ name: string }>;
+  return new Set(rows.map((row) => row.name));
+}
+
+function statusColumnNames(db: DatabaseSync): Set<string> {
+  const rows = db.prepare('pragma table_info(status_events)').all() as Array<{ name: string }>;
   return new Set(rows.map((row) => row.name));
 }
 
@@ -279,10 +293,34 @@ export function saveWork(projectKey: string, kind: string, payload: unknown): vo
 
 export function savePacket(projectKey: string, manifest: PacketManifest): void {
   withDb((db) => {
+    assertManifestMatchesId(manifest, 'record');
+    const existing = db
+      .prepare('select manifest_json, manifest_hash from packets where id = ?')
+      .get(manifest.id) as { manifest_json: string; manifest_hash: string } | undefined;
+    if (existing) {
+      let stored: PacketManifest | undefined;
+      try {
+        stored = JSON.parse(existing.manifest_json) as PacketManifest;
+      } catch {
+        stored = undefined;
+      }
+      if (
+        !stored ||
+        existing.manifest_hash !== manifest.id ||
+        stored.id !== manifest.id ||
+        hashManifest(stored) !== manifest.id
+      ) {
+        throw new PacketIntegrityError(
+          'packet.not_immutable',
+          manifest.id,
+          'already exists with different content and was not overwritten',
+        );
+      }
+      return;
+    }
     db.prepare(
       `insert into packets (id, parent_id, project_key, schema_version, snapshot_version, manifest_json, manifest_hash, created_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?)
-       on conflict(id) do nothing`,
+       values (?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       manifest.id,
       manifest.parentId ?? null,
@@ -308,15 +346,34 @@ export function loadPacket(
   id: string,
 ): { projectKey: string; manifest: PacketManifest } | undefined {
   return withDb((db) => {
-    const row = db.prepare('select project_key, manifest_json from packets where id = ?').get(id) as
-      | { project_key: string; manifest_json: string }
-      | undefined;
+    const row = db
+      .prepare('select project_key, manifest_json, manifest_hash from packets where id = ?')
+      .get(id) as { project_key: string; manifest_json: string; manifest_hash: string } | undefined;
     if (!row) {
       return undefined;
     }
+    let manifest: PacketManifest;
+    try {
+      manifest = JSON.parse(row.manifest_json) as PacketManifest;
+    } catch {
+      throw new PacketIntegrityError(
+        'packet.hash_mismatch',
+        id,
+        'has an unreadable stored manifest',
+      );
+    }
+    if (row.manifest_hash !== id || manifest.id !== id) {
+      throw new PacketIntegrityError(
+        'packet.hash_mismatch',
+        id,
+        'has a stored manifest whose id or hash does not match the record',
+      );
+    }
+    assertManifestMatchesId(manifest, 'record');
+    assertPacketFilesMatchRecord(manifest);
     return {
       projectKey: row.project_key,
-      manifest: JSON.parse(row.manifest_json) as PacketManifest,
+      manifest,
     };
   });
 }
@@ -427,6 +484,7 @@ export function appendStatus(input: {
   internal: string;
   raw: string;
   payloadHash: string;
+  source: StatusSource;
 }): boolean {
   return withDb((db) => {
     const latest = db
@@ -438,32 +496,41 @@ export function appendStatus(input: {
       return false;
     }
     db.prepare(
-      `insert into status_events (packet_id, store, internal_status, raw_status, payload_hash, created_at)
-       values (?, ?, ?, ?, ?, ?)`,
+      `insert into status_events (packet_id, store, internal_status, raw_status, payload_hash, source, created_at)
+       values (?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       input.packetId,
       input.store,
       input.internal,
       input.raw,
       input.payloadHash,
+      input.source,
       new Date().toISOString(),
     );
     return true;
   });
 }
 
-export function latestStatuses(
-  packetId: string,
-): Array<{ store: string; internal: string; raw: string }> {
+export function latestStatuses(packetId: string): Array<{
+  store: string;
+  internal: string;
+  raw: string;
+  source: string;
+}> {
   return withDb((db) => {
     const rows = db
       .prepare(
-        `select store, internal_status as internal, raw_status as raw
+        `select store, internal_status as internal, raw_status as raw, source
          from status_events
          where packet_id = ?
          and id in (select max(id) from status_events where packet_id = ? group by store)`,
       )
-      .all(packetId, packetId) as Array<{ store: string; internal: string; raw: string }>;
+      .all(packetId, packetId) as Array<{
+      store: string;
+      internal: string;
+      raw: string;
+      source: string;
+    }>;
     return rows;
   });
 }

@@ -111,6 +111,7 @@ Implemented:
 - `record_review_decision`
 - `submit` (dry-run by default; a live write needs the approval gate and credentials)
 - `monitor`
+- `verify`
 - `get_packet`
 - `explain_store_error`
 - `rescue`
@@ -124,9 +125,10 @@ npm run lint
 npm test
 npm run build
 npm run e2e
+npm run corpus -- --fixtures-only
 ```
 
-`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, Launch Kit export, the pre-submission review page, and live submit with a mocked HTTP client. No test calls Apple or Google. `npm run e2e` builds, then starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit → review page against `fixtures/react-native-basic` and `fixtures/flutter-basic`. `npm run bench:render` times that Harbor render and prints PNG and GIF bytes. `npm run smoke:live` is the manual credential check. Neither bench nor the live smoke is part of CI.
+`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, Launch Kit export, the pre-submission review page, and live submit with a mocked HTTP client. No test calls Apple or Google. `npm run corpus -- --fixtures-only` scores documented rejection causes and false blockers from `fixtures/corpus/corpus.json`; `npm run corpus` also runs dated `kind: app` entries. `npm run e2e` builds, then starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit → review page against `fixtures/react-native-basic` and `fixtures/flutter-basic`. `npm run bench:render` times that Harbor render and prints PNG and GIF bytes. `npm run smoke:live` is the manual credential check. Neither bench nor the live smoke is part of CI.
 
 ## Pipeline
 
@@ -136,7 +138,7 @@ npm run e2e
 4. **Metadata pack** drafts the fields the packet can carry, including Apple promotional text and review notes, and writes a copy sheet for the fields the APIs do not accept yet. Sealing without that draft stays a draft. Each requested locale uses its own project text. The primary paragraph is not copied onto the others. Apple what's new is included only when `build_metadata` receives a changelog. A locale the project does not already contain cannot be sealed until `confirmedLocales` names it. Store locale tags come from `snapshot.yaml`. `map_store_differences` projects privacy and returns the snapshot rows for asset slots, metadata fields, and review steps. On-device-only data stays off both collected sets. A verified data type with no sample question id stays off the importable Play CSV.
 5. **Review** the packet on a local HTML page, then record an approval for that exact content hash.
 6. **Submit** the sealed packet. The default is a dry-run. A live call runs only when `dryRun` is false, `confirmSubmit` is true, the recorded approval matches the current packet hash, and that store's credentials are present. The sealed manifest hashes font files and the rest of the design tokens. Detect writes that project into the local `projects` table. Drafts and rendered assets are stored on the same row. An older database that kept those payloads in `work_items` is migrated on open, and that table is dropped. The demo password in the packet is `[redacted]`. API keys stay on environment paths.
-7. **Monitor** local, mocked, or polled status. `waitMs` 0 is one poll. A longer wait sleeps with jitter, honors `Retry-After`, and stops at 30 minutes. Then translate a rejection into a change list. The rule table is `docs/requirements/translator-rules.json`. A ranking claim in a title is `policy`. An HTTP 403 is an auth error. A letter that only mentions those digits stays unknown. The first sighting of an unseen message stays unknown. The translation does not say the next submission will be approved. `rescue` applies a metadata, asset, or privacy edit to a child packet and stops after three children of that store version. It does not submit the child. The child needs a new review approval of its own hash. A binary or unknown rejection creates no child.
+7. **Monitor** local, mocked, or polled status. `waitMs` 0 is one poll. A longer wait sleeps with jitter, honors `Retry-After`, and stops at 30 minutes. Then translate a rejection into a change list. The rule table is `docs/requirements/translator-rules.json`. A ranking claim in a title is `policy`. An HTTP 403 is an auth error. A letter that only mentions those digits stays unknown. The first sighting of an unseen message stays unknown. The translation does not say the next submission will be approved. `rescue` applies a metadata, asset, or privacy edit to a child packet and stops after three children of that store version. It does not submit the child. The child needs a new review approval of its own hash. A binary or unknown rejection creates no child. `verify` can run before the review page: it reads store state read-only, reports version or identity drift as blockers, and never writes to the store or the packet.
 
 `open_review` writes `review.html` in the packet directory and returns a `file://` URL. It does not start a server and does not open a browser. The page shows, for each store and locale, the listing text and every screenshot, then blockers and warnings, the manual console checklist, privacy, and the hash being approved. Images are relative paths next to that file. The page cannot record the decision itself: `file://` cannot write into the packet store. `record_review_decision` stores the human decision for one content hash. A confirmed submit without an `approved` decision for the current hash returns `needs_human` and does not call a store. A dry-run does not require that approval. A draft review page is still written and says NOT SUBMITTABLE.
 
@@ -176,6 +178,10 @@ The full boundary is in [the spec](docs/SPEC.md#anti-jobs) and [decisions](DECIS
 | [src/server.ts](src/server.ts) | MCP registration only. |
 | [src/tools/](src/tools/) | One file per tool. The schema sits next to the handler. |
 | [fixtures/](fixtures/) | React Native and Flutter projects used by the tests. |
+| [fixtures/corpus/](fixtures/corpus/) | Corpus manifest: documented outcomes, expected blockers, baseline column. |
+| [GLOSSARY.md](GLOSSARY.md) | Canonical vocabulary for the contract, review gate, and verification layer. |
+| [docs/adr/](docs/adr/) | Decisions that changed the product's shape. |
+| [docs/VERIFICATION.md](docs/VERIFICATION.md) | Verification evidence plan and gates. |
 | [docs/SPEC.md](docs/SPEC.md) | Product contract. Features, gates, v1 scope, anti-jobs. |
 | [docs/TECHNICAL_RECOMMENDATIONS.md](docs/TECHNICAL_RECOMMENDATIONS.md) | Stack, MCP tools, data model, milestones. |
 | [docs/STORE_DIFFERENCES.md](docs/STORE_DIFFERENCES.md) | Apple versus Google, and what the engine does with each difference. |

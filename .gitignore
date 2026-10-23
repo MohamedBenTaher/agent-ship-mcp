@@ -23,3 +23,9 @@ dist/
 coverage/
 *.log
 *.tsbuildinfo
+
+# Corpus run output (manifest and published evidence are tracked)
+corpus-report.json
+
+# Local npm cache used by sandboxed installs
+.npm-cache/

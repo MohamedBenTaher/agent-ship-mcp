@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import {
@@ -13,6 +13,7 @@ import {
 } from '../domain.js';
 import { policyHits } from '../metadata/limits.js';
 import { launchKitAllowed } from '../monitor/machine.js';
+import { assertAssetBytes } from '../packet/integrity.js';
 import { containedSize } from '../render/layout.js';
 
 export const LAUNCH_KIT_NOT_APPROVED = 'launch_kit.not_approved';
@@ -72,7 +73,7 @@ type Preview =
 
 export async function writeLaunchKit(input: {
   manifest: PacketManifest;
-  status: Array<{ store: string; internal: string; raw: string }>;
+  status: Array<{ store: string; internal: string; raw: string; source?: string }>;
   packetDirectory: string;
 }): Promise<LaunchKitResult> {
   if (input.manifest.stage !== 'sealed') {
@@ -85,11 +86,16 @@ export async function writeLaunchKit(input: {
     source: resolveInside(input.packetDirectory, item.packetPath),
   }));
   for (const item of sources) {
-    if (!existsSync(item.source)) {
+    const expected =
+      item.kind === 'render'
+        ? item.asset.sha256
+        : input.manifest.captures?.find((capture) => capture.path === item.packetPath)?.sha256;
+    if (!expected) {
       throw new Error(
-        `Packet ${input.manifest.id} is missing ${item.packetPath}. Launch Kit wrote nothing.`,
+        `Packet ${input.manifest.id} has no recorded hash for ${item.packetPath}. Launch Kit wrote nothing.`,
       );
     }
+    assertAssetBytes(item.source, expected, input.manifest.id);
   }
   const screenshots = sources.filter(
     (item) => item.kind === 'render' && isScreenshot(item.asset.slot),
@@ -529,8 +535,12 @@ function describeState(statuses: Array<{ store: string; internal: string }>): st
   return `Sealed. No store approval is recorded (${statusDetail(statuses)}).`;
 }
 
-function statusDetail(statuses: Array<{ store: string; internal: string }>): string {
-  return statuses.map((item) => `${item.store}=${item.internal}`).join(', ');
+function statusDetail(
+  statuses: Array<{ store: string; internal: string; source?: string }>,
+): string {
+  return statuses
+    .map((item) => `${item.store}=${item.internal}${item.source ? ` (${item.source})` : ''}`)
+    .join(', ');
 }
 
 function isInternalStatus(value: string): value is InternalStatus {

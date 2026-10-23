@@ -350,7 +350,7 @@ async function main(): Promise<void> {
     env: {
       ...getDefaultEnvironment(),
       AGENTSHIP_HOME: home,
-      AGENTSHIP_MOCK_STATES: 'apple=PENDING_DEVELOPER_RELEASE,google=inProgress',
+      AGENTSHIP_RECORDED_STATES: 'apple=PENDING_DEVELOPER_RELEASE,google=inProgress',
     },
     stderr: 'pipe',
   });
@@ -381,9 +381,10 @@ async function main(): Promise<void> {
       'rescue',
       'seal_packet',
       'submit',
+      'verify',
     ];
     if (tools.join(',') !== expectedTools.join(',')) {
-      throw new Error(`expected 16 tools, found ${tools.length}: ${tools.join(', ')}`);
+      throw new Error(`expected 17 tools, found ${tools.length}: ${tools.join(', ')}`);
     }
     const projects = [
       await runProject(client, 'react-native-basic'),

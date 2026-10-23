@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { withDb } from '../src/db.js';
 import { hashManifest, type PacketManifest } from '../src/domain.js';
+import { PacketIntegrityError } from '../src/packet/integrity.js';
 import {
   detectProject,
   runBuildMetadata,
@@ -209,52 +210,17 @@ describe('pre-submission review', () => {
     }
 
     mutateListing(packetId, 'Mutated Harbor');
-    const mutated = await runSubmit({
-      packetId,
-      stores: ['apple', 'google'],
-      dryRun: false,
-      confirmSubmit: true,
-      release: 'manual',
-    });
-    for (const result of mutated.results) {
-      assert.equal(result.status, 'needs_human');
-      assert.deepEqual(result.executed, []);
-      const step = result.manualSteps.find((item) => item.title === 'review.approval.mismatch');
-      assert.ok(step);
-      assert.match(step.detail, /void/);
-      assert.equal(step.detail.includes(hash), true);
-    }
-
-    const current = hashManifest(
-      JSON.parse(
-        readFileSync(path.join(sealed.dir ?? '', 'manifest.json'), 'utf8'),
-      ) as PacketManifest,
+    await assert.rejects(
+      () =>
+        runSubmit({
+          packetId,
+          stores: ['apple', 'google'],
+          dryRun: false,
+          confirmSubmit: true,
+          release: 'manual',
+        }),
+      (error: unknown) => error instanceof PacketIntegrityError,
     );
-    // The on-disk manifest is unchanged. Submit reads the stored row, which was mutated.
-    assert.equal(current, hash);
-    const loadedHash = hashOfStoredPacket(packetId);
-    assert.notEqual(loadedHash, hash);
-
-    const rerecorded = runRecordReviewDecision({
-      packetId,
-      decision: 'approved',
-      packetHash: loadedHash,
-    });
-    assert.equal(rerecorded.matchesCurrent, true);
-    const again = await runSubmit({
-      packetId,
-      stores: ['apple', 'google'],
-      dryRun: false,
-      confirmSubmit: true,
-      release: 'manual',
-    });
-    for (const result of again.results) {
-      assert.equal(
-        result.manualSteps.some((step) => step.title.startsWith('review.approval')),
-        false,
-      );
-      assert.deepEqual(result.executed, []);
-    }
   });
 
   it('refuses a missing packet id', () => {
@@ -363,18 +329,6 @@ function mutateListing(packetId: string, name: string): void {
       JSON.stringify(manifest),
       packetId,
     );
-  });
-}
-
-function hashOfStoredPacket(packetId: string): string {
-  return withDb((db) => {
-    const row = db.prepare('select manifest_json from packets where id = ?').get(packetId) as
-      | { manifest_json: string }
-      | undefined;
-    if (!row) {
-      throw new Error(`No packet ${packetId}`);
-    }
-    return hashManifest(JSON.parse(row.manifest_json) as PacketManifest);
   });
 }
 

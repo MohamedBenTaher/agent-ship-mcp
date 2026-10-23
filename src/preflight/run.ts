@@ -264,6 +264,9 @@ async function iconFindings(input: PreflightInput): Promise<Finding[]> {
   const size = statSync(icon).size;
   const meta = await sharp(icon).metadata();
   const problems: string[] = [];
+  if (meta.format !== 'png') {
+    problems.push(`format ${meta.format ?? 'unknown'}`);
+  }
   if (meta.width !== width || meta.height !== height) {
     problems.push(`dimensions ${meta.width ?? 0}×${meta.height ?? 0}`);
   }
@@ -282,7 +285,7 @@ async function iconFindings(input: PreflightInput): Promise<Finding[]> {
       severity: 'blocker',
       store: 'google',
       stage: 'preflight',
-      message: `The Play icon is invalid (${problems.join(', ')}). Required: ${width}×${height} PNG with alpha, at most ${snapshot.google_play.icon.max_bytes} bytes.`,
+      message: `The Play icon is invalid (${problems.join(', ')}). Required: ${width}×${height} 32-bit PNG with alpha, at most ${snapshot.google_play.icon.max_bytes} bytes.`,
       fix: 'Export a 512×512 32-bit PNG.',
     }),
   ];

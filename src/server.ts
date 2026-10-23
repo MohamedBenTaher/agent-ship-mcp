@@ -16,6 +16,7 @@ import { registerRenderScreenshots } from './tools/render_screenshots.js';
 import { registerRescue } from './tools/rescue.js';
 import { registerSealPacket } from './tools/seal_packet.js';
 import { registerSubmit } from './tools/submit.js';
+import { registerVerify } from './tools/verify.js';
 
 const require = createRequire(import.meta.url);
 const VERSION = (require('../package.json') as { version: string }).version;
@@ -34,6 +35,7 @@ export function createServer(): McpServer {
   registerRecordReviewDecision(server);
   registerSubmit(server);
   registerMonitor(server);
+  registerVerify(server);
   registerGetPacket(server);
   registerExplainStoreError(server);
   registerRescue(server);

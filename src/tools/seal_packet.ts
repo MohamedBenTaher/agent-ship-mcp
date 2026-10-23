@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import type { Store } from '../domain.js';
 import { runSeal } from '../pipeline.js';
-import { toolResult } from './result.js';
+import { toolFailure, toolResult } from './result.js';
 import { storeSchema } from './schemas.js';
 
 export function registerSealPacket(server: McpServer): void {
@@ -48,12 +48,17 @@ export function registerSealPacket(server: McpServer): void {
         parentPacketId: z.string().optional(),
       }),
     },
-    async (input) =>
-      toolResult(
-        await runSeal({
-          ...input,
-          stores: input.stores as Store[],
-        }),
-      ),
+    async (input) => {
+      try {
+        return toolResult(
+          await runSeal({
+            ...input,
+            stores: input.stores as Store[],
+          }),
+        );
+      } catch (error) {
+        return toolFailure(error);
+      }
+    },
   );
 }

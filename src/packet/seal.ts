@@ -1,4 +1,11 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +31,7 @@ import { buildConsoleChecklist, cleanPolicyAnswers } from '../policy/checklist.j
 import { preflight } from '../preflight/run.js';
 import { projectPrivacy } from '../privacy/project.js';
 import { loadSnapshot } from '../snapshot.js';
+import { assertAssetBytes, PacketIntegrityError, readDiskManifest } from './integrity.js';
 
 const require = createRequire(import.meta.url);
 
@@ -47,6 +55,8 @@ export type SealInput = {
   policyAnswers?: PolicyAnswers;
   parent?: PacketManifest;
   practices?: DataPractice[];
+  encryptionInTransit?: boolean;
+  deletionMechanism?: boolean;
 };
 
 export async function sealPacket(input: SealInput): Promise<{
@@ -65,7 +75,11 @@ export async function sealPacket(input: SealInput): Promise<{
       fix: 'Show the drafts and set confirmCopy and confirmPrivacy only after the user agrees.',
     });
   }
-  const privacy = projectPrivacy({ practices: input.practices ?? [] });
+  const privacy = projectPrivacy({
+    practices: input.practices ?? [],
+    encryptionInTransit: input.encryptionInTransit,
+    deletionMechanism: input.deletionMechanism,
+  });
   findings.push(...privacy.findings);
   const checked = await preflight({
     project: input.project,
@@ -134,10 +148,24 @@ export async function sealPacket(input: SealInput): Promise<{
   const createdAt = new Date().toISOString();
   const manifest: PacketManifest = { ...manifestWithoutHash, id, createdAt };
   const dir = packetDir(id);
+  const existing = readDiskManifest(id);
+  if (existing && hashManifest(existing) !== id) {
+    throw new PacketIntegrityError(
+      'packet.not_immutable',
+      id,
+      'already has files with different content and was not overwritten',
+    );
+  }
   mkdirSync(path.join(dir, 'assets'), { recursive: true });
   mkdirSync(path.join(dir, 'captures'), { recursive: true });
+  restrictMode(dir, 0o700);
+  restrictMode(path.join(dir, 'assets'), 0o700);
+  restrictMode(path.join(dir, 'captures'), 0o700);
   for (const capture of preparedCaptures) {
-    copyFileSync(capture.sourcePath, path.join(dir, capture.path));
+    const target = path.join(dir, capture.path);
+    copyFileSync(capture.sourcePath, target);
+    restrictMode(target, 0o600);
+    assertAssetBytes(target, capture.sha256, id);
   }
   for (const asset of input.assets) {
     const relative = relativeAssets.find(
@@ -146,19 +174,35 @@ export async function sealPacket(input: SealInput): Promise<{
     if (!relative) {
       continue;
     }
-    copyFileSync(asset.path, path.join(dir, relative.path));
+    const target = path.join(dir, relative.path);
+    copyFileSync(asset.path, target);
+    restrictMode(target, 0o600);
+    assertAssetBytes(target, asset.sha256, id);
   }
-  writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  writeFileSync(path.join(dir, 'copy-sheet.md'), copySheet(manifest, input.reviewContact));
-  writeFileSync(path.join(dir, 'play-data-safety.csv'), manifest.privacy.playCsv);
+  writePrivate(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  writePrivate(path.join(dir, 'copy-sheet.md'), copySheet(manifest, input.reviewContact));
+  writePrivate(path.join(dir, 'play-data-safety.csv'), manifest.privacy.playCsv);
   const contactFile = reviewContactFile(input.reviewContact, input.demoAccount);
   if (contactFile) {
-    writeFileSync(
+    writePrivate(
       path.join(dir, 'review-contact.json'),
       `${JSON.stringify(contactFile, null, 2)}\n`,
     );
   }
   return { manifest, dir, findings };
+}
+
+function writePrivate(file: string, data: string): void {
+  writeFileSync(file, data, { mode: 0o600 });
+  restrictMode(file, 0o600);
+}
+
+function restrictMode(target: string, mode: number): void {
+  try {
+    chmodSync(target, mode);
+  } catch {
+    // Mode bits are best-effort outside POSIX.
+  }
 }
 
 function prepareCaptures(
@@ -195,6 +239,15 @@ function privacyBlock(
 ): PacketManifest['privacy'] {
   const block: PacketManifest['privacy'] = {
     practices: input.practices ?? [],
+    security: {
+      ...(input.parent?.privacy.security ?? {}),
+      ...(input.encryptionInTransit === undefined
+        ? {}
+        : { encryptionInTransit: input.encryptionInTransit }),
+      ...(input.deletionMechanism === undefined
+        ? {}
+        : { deletionMechanism: input.deletionMechanism }),
+    },
     appleSheet: privacy.appleSheet,
     playCsv: privacy.playCsv,
     confirmed: input.confirmPrivacy,

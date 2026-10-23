@@ -40,6 +40,9 @@ jobs:
       - name: End to end
         run: npm run e2e
 
+      - name: Corpus evidence
+        run: npm run corpus -- --fixtures-only
+
       - name: Pack and launch
         run: |
           rm -rf dist

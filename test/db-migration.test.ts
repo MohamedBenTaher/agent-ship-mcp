@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import {
-  loadPacket,
-  loadProjectRecord,
-  loadWork,
-  saveProjectRecord,
-  tableNames,
-} from '../src/db.js';
+import { loadProjectRecord, loadWork, saveProjectRecord, tableNames, withDb } from '../src/db.js';
 import type { Project } from '../src/domain.js';
 import { dbPath } from '../src/home.js';
 import { cleanup, useHome } from './helpers.js';
@@ -95,7 +89,13 @@ describe('projects migration', () => {
     assert.deepEqual(loadWork(PROJECT_KEY, 'captions'), captions);
     assert.deepEqual(loadWork(PROJECT_KEY, 'practices'), practices);
     assert.deepEqual(loadWork(PROJECT_KEY, 'captures'), captures);
-    assert.equal(loadPacket('pkt')?.projectKey, PROJECT_KEY);
+    const packetRow = withDb(
+      (db) =>
+        db.prepare('select project_key from packets where id = ?').get('pkt') as
+          | { project_key: string }
+          | undefined,
+    );
+    assert.equal(packetRow?.project_key, PROJECT_KEY);
     const names = tableNames();
     assert.equal(names.includes('projects'), true);
     assert.equal(names.includes('work_items'), false);
