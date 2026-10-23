@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import type { DataPractice } from '../domain.js';
 import { runMapDifferences } from '../pipeline.js';
+import { resolveProjectRoot } from '../project/root.js';
 import { toolResult } from './result.js';
 import { practiceSchema } from './schemas.js';
 
@@ -24,7 +25,7 @@ export function registerMapStoreDifferences(server: McpServer): void {
           practices: input.practices as DataPractice[],
           encryptionInTransit: input.encryptionInTransit,
           deletionMechanism: input.deletionMechanism,
-          projectRoot: input.projectRoot,
+          projectRoot: resolveProjectRoot(input.projectRoot),
         }),
       ),
   );

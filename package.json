@@ -5,7 +5,8 @@
   "type": "module",
   "license": "MIT",
   "bin": {
-    "agentship-mcp": "./dist/index.js"
+    "agentship-mcp": "./dist/index.js",
+    "agentship-dogfood": "./dist/dogfood/cli.js"
   },
   "files": [
     "dist",

@@ -66,6 +66,34 @@ npm run dogfood -- --app /absolute/path/to/your/app --captures /absolute/path/to
 
 It detects the framework, reads identity and design from static files, runs preflight and the metadata draft, renders any supplied screenshots, and writes `dogfood-report.md` with every blocker, warning, and next step. It does not seal, submit, or contact a store. The report lists the exact MCP tool order to use in Cursor or Claude Code once the blockers are fixed.
 
+### Run it from your app repo (no absolute path on every call)
+
+Every root-based tool (`detect_project`, `extract_design`, `preflight`, `render_screenshots`, `render_feature_graphic`, `build_metadata`, `map_store_differences`, `seal_packet`) accepts `projectRoot` as optional. When it is omitted, the tool uses `AGENTSHIP_PROJECT_ROOT` if set, otherwise the server's working directory. So a client that starts the server in your app repo can call `detect_project` with no arguments.
+
+```json
+{
+  "mcpServers": {
+    "agentship": {
+      "command": "node",
+      "args": ["/absolute/path/to/agent-ship-mcp/dist/index.js"],
+      "env": {
+        "AGENTSHIP_PROJECT_ROOT": "/absolute/path/to/your/app"
+      }
+    }
+  }
+}
+```
+
+For the terminal, run the built first-pass checker from inside your app repo:
+
+```bash
+cd /absolute/path/to/your/app
+node /absolute/path/to/agent-ship-mcp/dist/dogfood/cli.js
+# optional: node .../dist/dogfood/cli.js --captures ./screenshots
+```
+
+`npm run dogfood` inside the MCP checkout uses the current directory, or pass `--app`. After the package is published, the same command is `npx agentship-dogfood`.
+
 ## Publish
 
 `0.x` is a beta: it makes no measured real-app quality claim yet. The checklist, the caveats to put in the release note, and the post-publish steps are in [docs/PUBLISHING.md](docs/PUBLISHING.md); the evidence plan is [docs/VERIFICATION.md](docs/VERIFICATION.md).

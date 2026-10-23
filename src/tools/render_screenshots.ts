@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import type { Store } from '../domain.js';
 import { runRenderScreenshots } from '../pipeline.js';
+import { resolveProjectRoot } from '../project/root.js';
 import { toolResult } from './result.js';
 import { storeSchema } from './schemas.js';
 
@@ -12,7 +13,7 @@ export function registerRenderScreenshots(server: McpServer): void {
       description:
         'Render store screenshots at the snapshot pixel sizes from captures and design tokens.',
       inputSchema: z.object({
-        projectRoot: z.string(),
+        projectRoot: z.string().optional(),
         stores: z.array(storeSchema),
         captures: z.array(
           z.object({
@@ -35,7 +36,7 @@ export function registerRenderScreenshots(server: McpServer): void {
     async (input) =>
       toolResult(
         await runRenderScreenshots({
-          projectRoot: input.projectRoot,
+          projectRoot: resolveProjectRoot(input.projectRoot),
           stores: input.stores as Store[],
           captures: input.captures,
           captions: input.captions,

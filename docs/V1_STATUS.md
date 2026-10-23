@@ -12,7 +12,7 @@ Both React Native and Flutter adapters write the same `Project`. Fixtures live i
 
 ## Tools
 
-Seventeen tools are registered from `src/server.ts`. Each tool's input schema and handler live in `src/tools/<tool>.ts`. Fourteen match the technical recommendations. `open_review` and `record_review_decision` are the local pre-submission review gate. `verify` is the read-only pre-submission verification layer.
+Seventeen tools are registered from `src/server.ts`. Each tool's input schema and handler live in `src/tools/<tool>.ts`. Root-based tools accept `projectRoot` as optional: omitted, it resolves to `AGENTSHIP_PROJECT_ROOT`, then the server's working directory, so a client started in the app repo can call them with no path. Fourteen match the technical recommendations. `open_review` and `record_review_decision` are the local pre-submission review gate. `verify` is the read-only pre-submission verification layer.
 
 | Tool | v1 |
 | --- | --- |
