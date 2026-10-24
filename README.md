@@ -84,15 +84,15 @@ Every root-based tool (`detect_project`, `extract_design`, `preflight`, `render_
 }
 ```
 
-For the terminal, run the built first-pass checker from inside your app repo:
+For the terminal, run the first-pass checker from inside your app repo. `dist/` is gitignored, so run `npm run build` in the MCP checkout once after pulling (the wrapper below does that automatically):
 
 ```bash
 cd /absolute/path/to/your/app
-node /absolute/path/to/agent-ship-mcp/dist/dogfood/cli.js
-# optional: node .../dist/dogfood/cli.js --captures ./screenshots
+sh /absolute/path/to/agent-ship-mcp/scripts/dogfood.sh
+sh /absolute/path/to/agent-ship-mcp/scripts/dogfood.sh --captures ./screenshots
 ```
 
-`npm run dogfood` inside the MCP checkout uses the current directory, or pass `--app`. After the package is published, the same command is `npx agentship-dogfood`.
+The wrapper keeps your app directory as the project root, builds the MCP checkout if `dist/` is missing, and writes `dogfood-report.md` into the app repo. `npm run dogfood` inside the MCP checkout uses the current directory, or pass `--app`. After the package is published, the same command is `npx agentship-dogfood`.
 
 ## Publish
 
