@@ -3,6 +3,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node
 import path from 'node:path';
 import { defaultTokens } from '../design/tokens.js';
 import {
+  type AssetSlot,
   type Finding,
   finding,
   type Permission,
@@ -366,6 +367,59 @@ function readHints(dir: string, sources: string[]): StoreHints {
   }
   if (playIcon) {
     hints.playIcon = playIcon;
+  }
+  const captures = asRecord(json.captures);
+  if (captures) {
+    const provider =
+      captures.provider === 'directory' || captures.provider === 'command'
+        ? captures.provider
+        : undefined;
+    if (provider) {
+      hints.captures = {
+        provider,
+        ...(stringField(captures.directory) ? { directory: stringField(captures.directory) } : {}),
+        ...(stringField(captures.command) ? { command: stringField(captures.command) } : {}),
+        ...(typeof captures.timeoutMs === 'number' ? { timeoutMs: captures.timeoutMs } : {}),
+        ...(stringField(captures.device) ? { device: stringField(captures.device) } : {}),
+      };
+    }
+  }
+  const customAssets = json.customAssets;
+  if (Array.isArray(customAssets)) {
+    hints.customAssets = customAssets.flatMap((item) => {
+      const record = asRecord(item);
+      const slot = stringField(record?.slot);
+      const locale = stringField(record?.locale);
+      const assetPath = stringField(record?.path);
+      if (!slot || !locale || !assetPath) {
+        return [];
+      }
+      return [{ slot: slot as AssetSlot, locale, path: assetPath }];
+    });
+  }
+  const metadataOverrides = asRecord(json.metadataOverrides);
+  if (metadataOverrides) {
+    const parsed: Record<string, Record<string, Record<string, string>>> = {};
+    for (const [storeKey, byLocale] of Object.entries(metadataOverrides)) {
+      const localeRecord = asRecord(byLocale);
+      if (!localeRecord) {
+        continue;
+      }
+      parsed[storeKey] = {};
+      for (const [locale, fields] of Object.entries(localeRecord)) {
+        const fieldRecord = asRecord(fields);
+        if (!fieldRecord) {
+          continue;
+        }
+        parsed[storeKey]![locale] = {};
+        for (const [field, value] of Object.entries(fieldRecord)) {
+          if (typeof value === 'string') {
+            parsed[storeKey]![locale]![field] = value;
+          }
+        }
+      }
+    }
+    hints.metadataOverrides = parsed;
   }
   return hints;
 }

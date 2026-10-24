@@ -82,12 +82,34 @@ export type Permission = {
   reason?: string;
 };
 
+export type CaptureProviderConfig = {
+  provider: 'directory' | 'command';
+  /** Directory to scan for captured images. */
+  directory?: string;
+  /** Shell command that writes images into $AGENTSHIP_CAPTURE_OUT. */
+  command?: string;
+  timeoutMs?: number;
+  device?: string;
+};
+
+export type CustomAssetInput = {
+  slot: AssetSlot;
+  locale: string;
+  path: string;
+};
+
 export type StoreHints = {
   privacyPolicyUrl?: string;
   supportUrl?: string;
   marketingUrl?: string;
   copyright?: string;
   playIcon?: string;
+  /** Capture provider used by capture_screenshots and dogfood --capture. */
+  captures?: CaptureProviderConfig;
+  /** Polished assets that replace rendered slots at seal time. */
+  customAssets?: CustomAssetInput[];
+  /** store -> locale -> field -> value overrides applied before sealing. */
+  metadataOverrides?: Record<string, Record<string, Record<string, string>>>;
 };
 
 export type Project = {

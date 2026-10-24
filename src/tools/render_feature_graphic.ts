@@ -9,11 +9,11 @@ export function registerRenderFeatureGraphic(server: McpServer): void {
     'render_feature_graphic',
     {
       description:
-        'Render the Google Play feature graphic at the snapshot size. This does not render screenshots.',
+        'Render the Google Play feature graphic at the snapshot size. Locale, headline, and subhead default to the project identity and first locale. This does not render screenshots.',
       inputSchema: z.object({
         projectRoot: z.string().optional(),
-        locale: z.string(),
-        headline: z.string(),
+        locale: z.string().optional(),
+        headline: z.string().optional(),
         subhead: z.string().optional(),
       }),
     },

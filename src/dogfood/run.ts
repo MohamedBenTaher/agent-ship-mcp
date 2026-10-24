@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { captureFromProject } from '../captures/run.js';
 import type { Finding, Project, Store } from '../domain.js';
 import { agentshipHome } from '../home.js';
 import {
@@ -18,6 +19,8 @@ export type DogfoodOptions = {
   capturesDir?: string;
   stores?: Store[];
   locales?: string[];
+  /** Run the configured capture provider (including a command) before rendering. */
+  capture?: boolean;
 };
 
 export type DogfoodGroup = 'inputs' | 'project' | 'screenshots' | 'privacy' | 'warnings';
@@ -125,7 +128,30 @@ export async function runDogfood(options: DogfoodOptions = {}): Promise<DogfoodR
   });
   findings.push(...metadata.findings);
 
-  const captures = capturesFrom(appPath, options.capturesDir);
+  let captures = capturesFrom(appPath, options.capturesDir);
+  if (captures.length === 0) {
+    const configured = project.storeHints.captures;
+    if (configured?.provider === 'directory') {
+      captures = capturesFrom(
+        appPath,
+        path.resolve(appPath, configured.directory ?? 'screenshots'),
+      );
+      if (captures.length > 0) {
+        base.capturesSource = path.dirname(captures[0]?.path ?? '');
+      }
+    } else if (configured?.provider === 'command' && options.capture) {
+      const run = await captureFromProject(project);
+      findings.push(...run.findings);
+      captures = run.captures.map((capture) => ({
+        id: capture.id,
+        path: capture.path,
+        locale: base.locales[0] ?? 'en-US',
+      }));
+      if (run.output) {
+        base.capturesSource = run.output;
+      }
+    }
+  }
   if (captures.length > 0) {
     if (!options.capturesDir) {
       base.capturesSource = path.dirname(captures[0]?.path ?? '');
@@ -372,6 +398,21 @@ function nextStepsFor(report: DogfoodReport): string[] {
   }
   if (project.length > 0) {
     steps.push(`Fix the project findings: ${project.map((item) => item.id).join(', ')}.`);
+  }
+  if (
+    report.findings.some(
+      (item) => item.id === 'capture.command.failed' || item.id === 'capture.empty',
+    )
+  ) {
+    steps.push('Fix the configured capture command, then re-run with --capture.');
+  } else if (
+    report.appPath &&
+    report.renderedAssets.length === 0 &&
+    report.capturesSource === undefined
+  ) {
+    steps.push(
+      'Configure `captures` in agentship.project.json (provider directory or command), then re-run with --capture.',
+    );
   }
   if (screenshots.length > 0 || report.renderedAssets.length === 0) {
     steps.push(

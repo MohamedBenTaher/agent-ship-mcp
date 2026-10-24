@@ -1,0 +1,252 @@
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import sharp from 'sharp';
+import { type Finding, finding, type Project, sha256 } from '../domain.js';
+
+const execFileAsync = promisify(execFile);
+
+export const CAPTURE_DIRECTORIES = [
+  'screenshots',
+  'assets/screenshots',
+  'design/screenshots',
+  'fastlane/screenshots',
+  'docs/screenshots',
+  'artifacts/screenshots',
+];
+
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg']);
+
+export type CapturedImage = {
+  id: string;
+  path: string;
+  width: number;
+  height: number;
+  sha256: string;
+};
+
+export type CaptureRun = {
+  provider: 'directory' | 'command' | 'auto';
+  directory?: string;
+  command?: string;
+  captures: CapturedImage[];
+  findings: Finding[];
+  output?: string;
+  durationMs: number;
+};
+
+export async function captureFromProject(project: Project): Promise<CaptureRun> {
+  const startedAt = Date.now();
+  const config = project.storeHints.captures;
+  const findings: Finding[] = [];
+  if (!config) {
+    const directory = findCaptureDirectory(project.root);
+    if (!directory) {
+      return {
+        provider: 'auto',
+        captures: [],
+        findings: [
+          finding({
+            id: 'capture.directory.missing',
+            severity: 'blocker',
+            store: 'project',
+            stage: 'assets',
+            message: 'No capture directory was found and no capture provider is configured.',
+            fix: 'Add a `captures` block to agentship.project.json, or pass captures to render_screenshots.',
+          }),
+        ],
+        durationMs: Date.now() - startedAt,
+      };
+    }
+    return {
+      provider: 'auto',
+      directory,
+      captures: await scanDirectory(directory, project, findings),
+      findings,
+      durationMs: Date.now() - startedAt,
+    };
+  }
+
+  if (config.provider === 'directory') {
+    const directory = path.resolve(project.root, config.directory ?? 'screenshots');
+    if (!existsSync(directory)) {
+      findings.push(
+        finding({
+          id: 'capture.directory.missing',
+          severity: 'blocker',
+          store: 'project',
+          stage: 'assets',
+          message: `Configured capture directory ${directory} does not exist.`,
+          fix: 'Create the directory and add screenshots, or point captures.directory at it.',
+        }),
+      );
+      return {
+        provider: 'directory',
+        directory,
+        captures: [],
+        findings,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+    return {
+      provider: 'directory',
+      directory,
+      captures: await scanDirectory(directory, project, findings),
+      findings,
+      durationMs: Date.now() - startedAt,
+    };
+  }
+
+  if (!config.command) {
+    findings.push(
+      finding({
+        id: 'capture.command.missing',
+        severity: 'blocker',
+        store: 'project',
+        stage: 'assets',
+        message: 'captures.provider is "command" but captures.command is empty.',
+        fix: 'Set captures.command to a shell command that writes images into $AGENTSHIP_CAPTURE_OUT.',
+      }),
+    );
+    return { provider: 'command', captures: [], findings, durationMs: Date.now() - startedAt };
+  }
+
+  const output = path.join(project.root, '.agentship', 'captures');
+  rmSync(output, { recursive: true, force: true });
+  mkdirSync(output, { recursive: true });
+  const env = {
+    ...process.env,
+    AGENTSHIP_CAPTURE_OUT: output,
+    AGENTSHIP_PROJECT_ROOT: project.root,
+    AGENTSHIP_CAPTURE_DEVICE: config.device ?? '',
+  };
+  try {
+    const result = await execFileAsync('sh', ['-c', config.command], {
+      cwd: project.root,
+      env,
+      timeout: config.timeoutMs ?? 10 * 60 * 1000,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    if (result.stdout.trim()) {
+      findings.push(
+        finding({
+          id: 'capture.command.output',
+          severity: 'warning',
+          store: 'project',
+          stage: 'assets',
+          message: `Capture command output: ${result.stdout.trim().slice(0, 800)}`,
+          fix: 'No action needed; this is recorded so the run is auditable.',
+        }),
+      );
+    }
+  } catch (error) {
+    findings.push(
+      finding({
+        id: 'capture.command.failed',
+        severity: 'blocker',
+        store: 'project',
+        stage: 'assets',
+        message: `Capture command failed: ${error instanceof Error ? error.message.slice(0, 800) : String(error)}`,
+        fix: 'Run the command directly, fix it, then retry capture_screenshots.',
+      }),
+    );
+  }
+  const captures = await scanDirectory(output, project, findings);
+  if (captures.length === 0) {
+    findings.push(
+      finding({
+        id: 'capture.empty',
+        severity: 'blocker',
+        store: 'project',
+        stage: 'assets',
+        message: 'The capture command finished but wrote no PNG or JPEG images.',
+        fix: 'Write images into $AGENTSHIP_CAPTURE_OUT, for example with takeScreenshot/maestro or a Flutter integration test.',
+      }),
+    );
+  }
+  return {
+    provider: 'command',
+    command: config.command,
+    captures,
+    findings,
+    output,
+    durationMs: Date.now() - startedAt,
+  };
+}
+
+async function scanDirectory(
+  directory: string,
+  project: Project,
+  findings: Finding[],
+): Promise<CapturedImage[]> {
+  const files: string[] = [];
+  const walk = (current: string, depth: number): void => {
+    if (depth > 2 || !existsSync(current)) {
+      return;
+    }
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, depth + 1);
+      } else if (IMAGE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+        files.push(full);
+      }
+    }
+  };
+  walk(directory, 0);
+  const captures: CapturedImage[] = [];
+  for (const file of files.sort().slice(0, 10)) {
+    try {
+      const meta = await sharp(file).metadata();
+      if (!meta.width || !meta.height) {
+        findings.push(
+          finding({
+            id: 'capture.unreadable',
+            severity: 'warning',
+            store: 'project',
+            stage: 'assets',
+            message: `${file} has no readable dimensions and was skipped.`,
+            fix: 'Replace it with a PNG or JPEG the renderer can read.',
+          }),
+        );
+        continue;
+      }
+      captures.push({
+        id: `capture-${captures.length + 1}`,
+        path: file,
+        width: meta.width,
+        height: meta.height,
+        sha256: sha256(readFileSync(file)),
+      });
+    } catch {
+      findings.push(
+        finding({
+          id: 'capture.unreadable',
+          severity: 'warning',
+          store: 'project',
+          stage: 'assets',
+          message: `${file} could not be read and was skipped.`,
+          fix: 'Replace it with a PNG or JPEG file.',
+        }),
+      );
+    }
+  }
+  return captures;
+}
+
+function findCaptureDirectory(root: string): string | undefined {
+  for (const candidate of CAPTURE_DIRECTORIES) {
+    const directory = path.join(root, candidate);
+    if (!existsSync(directory)) {
+      continue;
+    }
+    const images = readdirSync(directory).filter((name) =>
+      IMAGE_EXTENSIONS.has(path.extname(name).toLowerCase()),
+    );
+    if (images.length > 0) {
+      return directory;
+    }
+  }
+  return undefined;
+}

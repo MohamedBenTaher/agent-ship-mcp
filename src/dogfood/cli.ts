@@ -35,7 +35,13 @@ export async function runCli(argv: string[]): Promise<void> {
         .filter((locale) => locale.length > 0)
     : undefined;
   const appPath = args.app ?? defaultProjectRoot();
-  const report = await runDogfood({ appPath, capturesDir: args.captures, stores, locales });
+  const report = await runDogfood({
+    appPath,
+    capturesDir: args.captures,
+    stores,
+    locales,
+    capture: args.capture === 'true',
+  });
   const outFile = path.resolve(args.out ?? 'dogfood-report.md');
   writeFileSync(outFile, report.markdown);
   const blockers = report.findings.filter((item) => item.severity === 'blocker').length;

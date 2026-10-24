@@ -11,26 +11,30 @@ export function registerRenderScreenshots(server: McpServer): void {
     'render_screenshots',
     {
       description:
-        'Render store screenshots at the snapshot pixel sizes from captures and design tokens.',
+        'Render store screenshots at the snapshot pixel sizes from captures and design tokens. Captures and captions default to the last capture_screenshots run and the project identity.',
       inputSchema: z.object({
         projectRoot: z.string().optional(),
         stores: z.array(storeSchema),
-        captures: z.array(
-          z.object({
-            id: z.string(),
-            path: z.string(),
-            locale: z.string(),
-            captionSharedFrom: z.string().optional(),
-          }),
-        ),
-        captions: z.array(
-          z.object({
-            locale: z.string(),
-            captureId: z.string(),
-            headline: z.string(),
-            subhead: z.string(),
-          }),
-        ),
+        captures: z
+          .array(
+            z.object({
+              id: z.string(),
+              path: z.string(),
+              locale: z.string(),
+              captionSharedFrom: z.string().optional(),
+            }),
+          )
+          .optional(),
+        captions: z
+          .array(
+            z.object({
+              locale: z.string(),
+              captureId: z.string(),
+              headline: z.string(),
+              subhead: z.string(),
+            }),
+          )
+          .optional(),
       }),
     },
     async (input) =>

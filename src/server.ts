@@ -1,10 +1,12 @@
 import { createRequire } from 'node:module';
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerBuildMetadata } from './tools/build_metadata.js';
+import { registerCaptureScreenshots } from './tools/capture_screenshots.js';
 import { registerDetectProject } from './tools/detect_project.js';
 import { registerExplainStoreError } from './tools/explain_store_error.js';
 import { registerExportLaunchKit } from './tools/export_launch_kit.js';
 import { registerExtractDesign } from './tools/extract_design.js';
+import { registerGeneratePrivacyPolicy } from './tools/generate_privacy_policy.js';
 import { registerGetPacket } from './tools/get_packet.js';
 import { registerMapStoreDifferences } from './tools/map_store_differences.js';
 import { registerMonitor } from './tools/monitor.js';
@@ -28,8 +30,10 @@ export function createServer(): McpServer {
   registerPreflight(server);
   registerRenderScreenshots(server);
   registerRenderFeatureGraphic(server);
+  registerCaptureScreenshots(server);
   registerBuildMetadata(server);
   registerMapStoreDifferences(server);
+  registerGeneratePrivacyPolicy(server);
   registerSealPacket(server);
   registerOpenReview(server);
   registerRecordReviewDecision(server);

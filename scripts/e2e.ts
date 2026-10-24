@@ -366,10 +366,12 @@ async function main(): Promise<void> {
     const tools = listed.tools.map((tool) => tool.name).sort();
     const expectedTools = [
       'build_metadata',
+      'capture_screenshots',
       'detect_project',
       'explain_store_error',
       'export_launch_kit',
       'extract_design',
+      'generate_privacy_policy',
       'get_packet',
       'map_store_differences',
       'monitor',
@@ -384,7 +386,7 @@ async function main(): Promise<void> {
       'verify',
     ];
     if (tools.join(',') !== expectedTools.join(',')) {
-      throw new Error(`expected 17 tools, found ${tools.length}: ${tools.join(', ')}`);
+      throw new Error(`expected 19 tools, found ${tools.length}: ${tools.join(', ')}`);
     }
     const projects = [
       await runProject(client, 'react-native-basic'),

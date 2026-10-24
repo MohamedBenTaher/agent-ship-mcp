@@ -1,3 +1,4 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -39,6 +40,15 @@ export async function writeCapture(file: string, width: number, height: number):
   })
     .png()
     .toFile(file);
+}
+
+export function useProjectConfig(root: string, extra: Record<string, unknown>): void {
+  const file = path.join(root, 'agentship.project.json');
+  let current: Record<string, unknown> = {};
+  if (existsSync(file)) {
+    current = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+  }
+  writeFileSync(file, `${JSON.stringify({ ...current, ...extra }, null, 2)}\n`);
 }
 
 export async function useHome(): Promise<string> {

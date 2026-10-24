@@ -9,6 +9,7 @@ import {
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 import {
   type Asset,
   blockers,
@@ -81,12 +82,16 @@ export async function sealPacket(input: SealInput): Promise<{
     deletionMechanism: input.deletionMechanism,
   });
   findings.push(...privacy.findings);
+  const customAssets = await applyCustomAssets(input);
+  findings.push(...customAssets.findings);
+  const assets = customAssets.assets;
+  const drafts = applyMetadataOverrides(input.project, input.drafts);
   const checked = await preflight({
     project: input.project,
     stores: input.stores,
     locales: input.locales,
-    drafts: input.drafts,
-    assets: input.assets,
+    drafts,
+    assets,
     requiresLogin: input.requiresLogin,
     demoAccount: input.demoAccount,
     confirmedLocales: input.confirmedLocales,
@@ -98,8 +103,8 @@ export async function sealPacket(input: SealInput): Promise<{
   const snapshot = loadSnapshot();
   const version = packageVersion();
   const renderer = rendererVersions();
-  const metadata = nestMetadata(input.drafts);
-  const relativeAssets = input.assets.map((asset) => ({
+  const metadata = nestMetadata(drafts);
+  const relativeAssets = assets.map((asset) => ({
     ...asset,
     path: `assets/${asset.slot.replace('.', '-')}-${asset.locale}-${asset.sha256.slice(0, 8)}.png`,
   }));
@@ -167,7 +172,7 @@ export async function sealPacket(input: SealInput): Promise<{
     restrictMode(target, 0o600);
     assertAssetBytes(target, capture.sha256, id);
   }
-  for (const asset of input.assets) {
+  for (const asset of assets) {
     const relative = relativeAssets.find(
       (item) => item.sha256 === asset.sha256 && item.slot === asset.slot,
     );
@@ -203,6 +208,105 @@ function restrictMode(target: string, mode: number): void {
   } catch {
     // Mode bits are best-effort outside POSIX.
   }
+}
+
+function applyMetadataOverrides(project: Project, drafts: MetadataDraft[]): MetadataDraft[] {
+  const overrides = project.storeHints.metadataOverrides;
+  if (!overrides) {
+    return drafts;
+  }
+  const next = drafts.map((draft) => ({ ...draft, fields: { ...draft.fields } }));
+  for (const [store, byLocale] of Object.entries(overrides)) {
+    if (store !== 'apple' && store !== 'google') {
+      continue;
+    }
+    for (const [locale, fields] of Object.entries(byLocale)) {
+      let draft = next.find((item) => item.store === store && item.locale === locale);
+      if (!draft) {
+        draft = { store, locale, fields: {}, groundedIn: ['agentship.project.json'] };
+        next.push(draft);
+      }
+      for (const [field, value] of Object.entries(fields)) {
+        draft.fields = { ...draft.fields, [field]: value };
+      }
+    }
+  }
+  return next;
+}
+
+async function applyCustomAssets(
+  input: SealInput,
+): Promise<{ assets: Asset[]; findings: Finding[] }> {
+  const assets = input.assets.map((asset) => ({ ...asset, captureIds: [...asset.captureIds] }));
+  const findings: Finding[] = [];
+  for (const custom of input.project.storeHints.customAssets ?? []) {
+    const store: Store = custom.slot.startsWith('apple.') ? 'apple' : 'google';
+    const reject = (message: string): void => {
+      findings.push(
+        finding({
+          id: 'storeHints.customAsset.invalid',
+          severity: 'blocker',
+          store: 'project',
+          stage: 'assets',
+          message: `${custom.slot}/${custom.locale}: ${message}`,
+          fix: 'Fix the customAssets entry in agentship.project.json, or remove it and render the slot instead.',
+        }),
+      );
+    };
+    if (!input.stores.includes(store)) {
+      reject('the slot targets a store this packet does not ship.');
+      continue;
+    }
+    if (!input.locales.includes(custom.locale)) {
+      reject('the locale is not one of the packet locales.');
+      continue;
+    }
+    const target = path.resolve(input.project.root, custom.path);
+    if (!existsSync(target)) {
+      reject(`the file ${target} does not exist.`);
+      continue;
+    }
+    let meta: { width?: number; height?: number; format?: string; hasAlpha?: boolean };
+    try {
+      meta = await sharp(target).metadata();
+    } catch {
+      reject('the file is not a readable image.');
+      continue;
+    }
+    const format = meta.format === 'png' ? 'png' : meta.format === 'jpeg' ? 'jpeg' : undefined;
+    if (!format || !meta.width || !meta.height) {
+      reject('the file must be a readable PNG or JPEG.');
+      continue;
+    }
+    const record: Asset = {
+      slot: custom.slot,
+      locale: custom.locale,
+      path: target,
+      sha256: sha256(readFileSync(target)),
+      width: meta.width,
+      height: meta.height,
+      format,
+      hasAlpha: Boolean(meta.hasAlpha),
+      captureIds: [],
+    };
+    const matches = assets.filter(
+      (asset) => asset.slot === custom.slot && asset.locale === custom.locale,
+    );
+    if (matches.length === 0) {
+      assets.push(record);
+    } else {
+      for (const asset of matches) {
+        asset.path = record.path;
+        asset.sha256 = record.sha256;
+        asset.width = record.width;
+        asset.height = record.height;
+        asset.format = record.format;
+        asset.hasAlpha = record.hasAlpha;
+        asset.captureIds = [];
+      }
+    }
+  }
+  return { assets, findings };
 }
 
 function prepareCaptures(

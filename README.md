@@ -94,6 +94,15 @@ sh /absolute/path/to/agent-ship-mcp/scripts/dogfood.sh --captures ./screenshots
 
 The wrapper keeps your app directory as the project root, builds the MCP checkout if `dist/` is missing, and writes `dogfood-report.md` into the app repo. `npm run dogfood` inside the MCP checkout uses the current directory, or pass `--app`. After the package is published, the same command is `npx agentship-dogfood`.
 
+## Bring your own captures, assets, and copy
+
+- **Captures.** Configure a provider in `agentship.project.json` under `captures` (a directory, or a command that writes into `$AGENTSHIP_CAPTURE_OUT`), then `capture_screenshots` stores the set and `render_screenshots` uses it with no arguments. Recipes for Maestro, Flutter `integration_test`, Detox, and plain directories are in [docs/CAPTURES.md](docs/CAPTURES.md). The tool runs your command; it never launches the simulator by itself.
+- **Polished assets.** `customAssets` in `agentship.project.json` replaces any rendered slot and locale with your own file at seal time, still validated against the snapshot.
+- **Copy.** `metadataOverrides` overrides drafted metadata per store and locale before preflight and sealing.
+- **Privacy policy.** `generate_privacy_policy` drafts a policy from the recorded practices and security answers and writes it into the app repo; missing facts are marked TODO. It is not legal advice and it does not file anything.
+
+Details: [docs/CUSTOM-RESOURCES.md](docs/CUSTOM-RESOURCES.md).
+
 ## Publish
 
 `0.x` is a beta: it makes no measured real-app quality claim yet. The checklist, the caveats to put in the release note, and the post-publish steps are in [docs/PUBLISHING.md](docs/PUBLISHING.md); the evidence plan is [docs/VERIFICATION.md](docs/VERIFICATION.md).
@@ -148,8 +157,10 @@ Implemented:
 - `preflight`
 - `render_screenshots`
 - `render_feature_graphic`
+- `capture_screenshots`
 - `build_metadata`
 - `map_store_differences`
+- `generate_privacy_policy`
 - `seal_packet`
 - `open_review`
 - `record_review_decision`
@@ -172,7 +183,7 @@ npm run e2e
 npm run corpus -- --fixtures-only
 ```
 
-`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, Launch Kit export, the pre-submission review page, and live submit with a mocked HTTP client. No test calls Apple or Google. `npm run corpus -- --fixtures-only` scores documented rejection causes and false blockers from `fixtures/corpus/corpus.json`; `npm run corpus` also runs dated `kind: app` entries, and `npm run corpus:add` appends one with a store listing or a documented cause. `npm run verify:live -- --bundle-id <id>` is the manual read-only live check for a credentialed developer (`AGENTSHIP_ALLOW_LIVE_READ=1`). `npm run dogfood -- --app <path>` is the local first pass and is not part of CI. `npm run e2e` builds, then starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit → review page against `fixtures/react-native-basic` and `fixtures/flutter-basic`. `npm run bench:render` times that Harbor render and prints PNG and GIF bytes. `npm run smoke:live` is the manual credential check. Neither bench nor the live smoke is part of CI.
+`npm test` covers React Native detect, Flutter detect, token extraction, linter blockers and warnings, packet generation for both stores, image dimensions, the status state machine, error translation, Launch Kit export, the pre-submission review page, and live submit with a mocked HTTP client. No test calls Apple or Google. `npm run corpus -- --fixtures-only` scores documented rejection causes and false blockers from `fixtures/corpus/corpus.json`; `npm run corpus` also runs dated `kind: app` entries, and `npm run corpus:add` appends one with a store listing or a documented cause. `npm run verify:live -- --bundle-id <id>` is the manual read-only live check for a credentialed developer (`AGENTSHIP_ALLOW_LIVE_READ=1`). `npm run dogfood -- --app <path>` is the local first pass and is not part of CI; `--capture` also runs the configured capture provider. `npm run dogfood -- --capture` runs the configured command provider before rendering. `npm run e2e` builds, then starts `dist/index.js` over stdio and runs detect → preflight → render → packet → Launch Kit → review page against `fixtures/react-native-basic` and `fixtures/flutter-basic`. `npm run bench:render` times that Harbor render and prints PNG and GIF bytes. `npm run smoke:live` is the manual credential check. Neither bench nor the live smoke is part of CI.
 
 ## Pipeline
 
@@ -226,6 +237,8 @@ The full boundary is in [the spec](docs/SPEC.md#anti-jobs) and [decisions](DECIS
 | [fixtures/corpus/](fixtures/corpus/) | Corpus manifest: documented outcomes, expected blockers, baseline column. |
 | [GLOSSARY.md](GLOSSARY.md) | Canonical vocabulary for the contract, review gate, and verification layer. |
 | [docs/adr/](docs/adr/) | Decisions that changed the product's shape. |
+| [docs/CAPTURES.md](docs/CAPTURES.md) | Capture providers and recipes for Maestro, Flutter, Detox, and directories. |
+| [docs/CUSTOM-RESOURCES.md](docs/CUSTOM-RESOURCES.md) | Custom polished assets, metadata overrides, and the privacy policy generator. |
 | [docs/CORPUS.md](docs/CORPUS.md) | How to add accepted apps and documented causes to the corpus. |
 | [docs/PUBLISHING.md](docs/PUBLISHING.md) | The `0.x` beta publish checklist and caveats. |
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | Verification evidence plan and gates. |

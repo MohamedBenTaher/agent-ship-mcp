@@ -13,10 +13,12 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const EXPECTED_TOOLS = [
   'build_metadata',
+  'capture_screenshots',
   'detect_project',
   'explain_store_error',
   'export_launch_kit',
   'extract_design',
+  'generate_privacy_policy',
   'get_packet',
   'map_store_differences',
   'monitor',

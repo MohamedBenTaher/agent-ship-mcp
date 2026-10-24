@@ -1,4 +1,6 @@
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { captureFromProject } from './captures/run.js';
 import {
   appendStatus,
   countDescendants,
@@ -40,6 +42,7 @@ import { type Clock, isConfirmTerminal, runMonitorLoop } from './monitor/wait.js
 import { sealPacket } from './packet/seal.js';
 import { checklistStepsFor } from './policy/checklist.js';
 import { preflight } from './preflight/run.js';
+import { generatePrivacyPolicy } from './privacy/policy.js';
 import { projectPrivacy } from './privacy/project.js';
 import { discover, missingIdentity, projectKey, readProject } from './project/read.js';
 import {
@@ -152,13 +155,22 @@ export async function runPreflight(input: {
 export async function runRenderScreenshots(input: {
   projectRoot: string;
   stores: Store[];
-  captures: CaptureInput[];
-  captions: CaptionInput[];
+  captures?: CaptureInput[];
+  captions?: CaptionInput[];
 }): Promise<{ assets: Asset[]; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
   const key = projectKey(project.root);
+  const captures = input.captures?.length ? input.captures : storedCaptures(key, project);
+  if (captures.length === 0) {
+    throw new Error(
+      'No captures are available. Run capture_screenshots first, or pass captures explicitly. The renderer does not launch a simulator.',
+    );
+  }
+  const captions = input.captions?.length ? input.captions : defaultCaptions(project, captures);
   const rendered = await renderScreenshots({
-    ...input,
+    stores: input.stores,
+    captures,
+    captions,
     project,
     outputDir: path.join(workDir(key), 'rendered'),
   });
@@ -168,26 +180,89 @@ export async function runRenderScreenshots(input: {
   saveWork(
     key,
     'captures',
-    input.captures.map((capture) => ({
+    captures.map((capture) => ({
       id: capture.id,
       locale: capture.locale,
       sourcePath: capture.path,
     })),
   );
-  saveCaptions(key, input.captions, (item) => item.captureId.startsWith('feature-graphic:'));
+  saveCaptions(key, captions, (item) => item.captureId.startsWith('feature-graphic:'));
   return rendered;
+}
+
+function storedCaptures(key: string, project: Project): CaptureInput[] {
+  const stored =
+    loadWork<Array<{ id: string; locale: string; sourcePath: string }>>(key, 'captures') ?? [];
+  return stored
+    .filter((capture) => existsSync(capture.sourcePath))
+    .map((capture) => ({ id: capture.id, path: capture.sourcePath, locale: capture.locale }));
+}
+
+function defaultCaptions(project: Project, captures: CaptureInput[]): CaptionInput[] {
+  const subhead = firstSentence(project.description ?? '');
+  return captures.map((capture) => ({
+    captureId: capture.id,
+    locale: capture.locale,
+    headline: project.identity.displayName,
+    subhead,
+  }));
+}
+
+function firstSentence(source: string): string {
+  return (source.split(/(?<=\.)\s/)[0] ?? source).replace(/\s+/g, ' ').trim();
+}
+
+export async function runCaptureScreenshots(input: { projectRoot: string }): Promise<{
+  provider: string;
+  directory?: string;
+  command?: string;
+  captures: Array<{ id: string; path: string; width: number; height: number; sha256: string }>;
+  findings: Finding[];
+}> {
+  const project = await requireProject(input.projectRoot);
+  const key = projectKey(project.root);
+  const run = await captureFromProject(project);
+  if (run.captures.length > 0) {
+    saveWork(
+      key,
+      'captures',
+      run.captures.map((capture) => ({
+        id: capture.id,
+        locale: project.locales[0] ?? 'en-US',
+        sourcePath: capture.path,
+      })),
+    );
+    saveWork(key, 'captureRun', {
+      provider: run.provider,
+      directory: run.directory,
+      command: run.command,
+      createdAt: new Date().toISOString(),
+    });
+  }
+  return {
+    provider: run.provider,
+    directory: run.directory,
+    command: run.command,
+    captures: run.captures,
+    findings: run.findings,
+  };
 }
 
 export async function runRenderFeature(input: {
   projectRoot: string;
-  locale: string;
-  headline: string;
+  locale?: string;
+  headline?: string;
   subhead?: string;
 }): Promise<{ asset?: Asset; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
   const key = projectKey(project.root);
+  const locale = input.locale ?? project.locales[0] ?? 'en-US';
+  const headline = input.headline ?? project.identity.displayName;
+  const subhead = input.subhead ?? firstSentence(project.description ?? '');
   const rendered = await renderFeatureGraphic({
-    ...input,
+    locale,
+    headline,
+    subhead,
     project,
     outputDir: path.join(workDir(key), 'rendered'),
   });
@@ -195,10 +270,10 @@ export async function runRenderFeature(input: {
   const kept = previous.filter((asset) => asset.slot !== 'play.feature_graphic');
   saveWork(key, 'assets', rendered.asset ? [...kept, rendered.asset] : kept);
   const featureCaption = {
-    captureId: `feature-graphic:${input.locale}`,
-    locale: input.locale,
-    headline: input.headline,
-    subhead: input.subhead ?? '',
+    captureId: `feature-graphic:${locale}`,
+    locale,
+    headline,
+    subhead,
   };
   saveCaptions(key, [featureCaption], (item) => item.captureId !== featureCaption.captureId);
   return rendered;
@@ -248,6 +323,64 @@ export function runMapDifferences(input: {
     });
   }
   return mapped;
+}
+
+export async function runGeneratePrivacyPolicy(input: {
+  projectRoot: string;
+  packetId?: string;
+  practices?: DataPractice[];
+  companyName: string;
+  contactEmail: string;
+  effectiveDate: string;
+  websiteUrl?: string;
+  address?: string;
+  retention?: string;
+  thirdParties?: string[];
+  childrenDirected?: boolean;
+  jurisdiction?: string;
+  outputPath?: string;
+}): Promise<{ path: string; markdown: string; warnings: string[]; missing: string[] }> {
+  const project = await requireProject(input.projectRoot);
+  const key = projectKey(project.root);
+  const packet = input.packetId ? loadPacket(input.packetId) : undefined;
+  const practices =
+    input.practices ??
+    packet?.manifest.privacy.practices ??
+    loadWork<DataPractice[]>(key, 'practices') ??
+    [];
+  const answers =
+    packet?.manifest.privacy.security ??
+    loadWork<{ encryptionInTransit?: boolean; deletionMechanism?: boolean }>(
+      key,
+      'privacyAnswers',
+    ) ??
+    {};
+  const draft = generatePrivacyPolicy({
+    appName: project.identity.displayName,
+    companyName: input.companyName,
+    contactEmail: input.contactEmail,
+    effectiveDate: input.effectiveDate,
+    websiteUrl: input.websiteUrl,
+    address: input.address,
+    practices,
+    permissions: project.permissions,
+    encryptionInTransit: answers.encryptionInTransit,
+    deletionMechanism: answers.deletionMechanism,
+    retention: input.retention,
+    thirdParties: input.thirdParties,
+    childrenDirected: input.childrenDirected,
+    jurisdiction: input.jurisdiction,
+  });
+  const target = input.outputPath
+    ? path.resolve(project.root, input.outputPath)
+    : path.join(project.root, 'agentship.privacy-policy.md');
+  writeFileSync(target, draft.markdown);
+  return {
+    path: target,
+    markdown: draft.markdown,
+    warnings: draft.warnings,
+    missing: draft.missing,
+  };
 }
 
 export async function runSeal(input: {
