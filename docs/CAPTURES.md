@@ -117,7 +117,11 @@ generate_capture_flow
   provider: maestro | flutter | detox
 ```
 
-This writes the scaffold with the correct `$AGENTSHIP_CAPTURE_OUT` wiring, keeps one `takeScreenshot` per screen, and returns the exact run command plus the `captures` config to add to `agentship.project.json`. For Flutter it writes both the `integration_test` and the `test_driver` driver; for Maestro it writes a `.maestro/agentship-capture.yaml`; for Detox an `e2e/agentship-capture.e2e.js`. The prompt is embedded as a comment so the agent can expand it into concrete taps.
+This writes the scaffold with the correct `$AGENTSHIP_CAPTURE_OUT` wiring, keeps one `takeScreenshot` per screen, and returns the exact run command plus the `captures` config to add to `agentship.project.json`. For Flutter it writes both the `integration_test` and the `test_driver` driver; for Maestro it writes a `.maestro/agentship-capture.yaml`; for Detox an `e2e/agentship-capture.e2e.js`. The prompt is embedded as a comment so the agent can expand it into concrete taps. Without an MCP client, run the same generator from a terminal inside the MCP checkout:
+
+```bash
+npm run capture:flow -- --prompt "home list, then settings" --provider maestro --app /path/to/app
+```
 
 ## After capture
 
