@@ -65,6 +65,7 @@ import {
   recordReviewDecision,
 } from './review/decision.js';
 import { writeReviewPage } from './review/page.js';
+import { readScreenMap } from './screens/map.js';
 import { loadSnapshot } from './snapshot.js';
 import { appleCredsFromEnv, planFor, playCredsFromEnv, requestHash } from './stores/clients.js';
 import { fetchHttpClient, type HttpClient } from './stores/http.js';
@@ -206,13 +207,24 @@ function storedCaptures(key: string): CaptureInput[] {
 }
 
 function defaultCaptions(project: Project, captures: CaptureInput[]): CaptionInput[] {
-  const subhead = firstSentence(project.description ?? '');
-  return captures.map((capture) => ({
-    captureId: capture.id,
-    locale: capture.locale,
-    headline: project.identity.displayName,
-    subhead,
-  }));
+  const map = readScreenMap(project.root);
+  const fallbackSubhead = firstSentence(project.description ?? '');
+  return captures.map((capture, index) => {
+    const screen = map?.screens.find((item) => item.id === capture.id) ?? map?.screens[index];
+    return {
+      captureId: capture.id,
+      locale: capture.locale,
+      headline: screen ? titleCase(screen.name) : project.identity.displayName,
+      subhead: screen && screen.features.length > 0 ? screen.features.join(' · ') : fallbackSubhead,
+    };
+  });
+}
+
+function titleCase(value: string): string {
+  return value
+    .split(/\s+/)
+    .map((word) => (word.length > 0 ? word[0]!.toUpperCase() + word.slice(1) : word))
+    .join(' ');
 }
 
 function firstSentence(source: string): string {

@@ -214,7 +214,7 @@ async function scanDirectory(directory: string, findings: Finding[]): Promise<Ca
         continue;
       }
       captures.push({
-        id: `capture-${captures.length + 1}`,
+        id: captureId(file, captures.length + 1),
         path: file,
         width: meta.width,
         height: meta.height,
@@ -234,6 +234,15 @@ async function scanDirectory(directory: string, findings: Finding[]): Promise<Ca
     }
   }
   return captures;
+}
+
+function captureId(file: string, index: number): string {
+  const base = path
+    .basename(file, path.extname(file))
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return base.length > 0 ? base : `capture-${index}`;
 }
 
 function ensureScreensDir(root: string): string {

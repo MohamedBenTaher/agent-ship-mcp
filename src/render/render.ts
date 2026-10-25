@@ -239,7 +239,7 @@ async function renderFramed(input: {
     const sourceWidth = meta.width ?? 1;
     const sourceHeight = meta.height ?? 1;
     const maxWidth = input.width - box.paddingX * 2;
-    const maxHeight = Math.round((input.height - box.paddingY * 2) * 0.72);
+    const maxHeight = Math.round((input.height - box.paddingY * 2) * (input.feature ? 0.72 : 0.62));
     const fitted = containedSize(sourceWidth, sourceHeight, maxWidth, maxHeight, MAX_CAPTURE_SCALE);
     if (fitted.capped) {
       findings.push(
@@ -263,18 +263,36 @@ async function renderFramed(input: {
         src: `data:image/png;base64,${png.toString('base64')}`,
         width: fitted.width,
         height: fitted.height,
-        style: { width: fitted.width, height: fitted.height },
+        style: {
+          width: fitted.width,
+          height: fitted.height,
+          ...(input.feature
+            ? {}
+            : {
+                borderRadius: Math.round(input.width * 0.045),
+                boxShadow: '0 30px 80px rgba(0, 0, 0, 0.22)',
+              }),
+        },
       },
     };
   }
-  const tree = frameTree({
-    tokens: input.tokens,
-    headline: input.headline,
-    subhead: input.subhead,
-    captureNode,
-    paddingX: box.paddingX,
-    paddingY: box.paddingY,
-  });
+  const tree = input.feature
+    ? frameTree({
+        tokens: input.tokens,
+        headline: input.headline,
+        subhead: input.subhead,
+        captureNode,
+        paddingX: box.paddingX,
+        paddingY: box.paddingY,
+      })
+    : heroTree({
+        tokens: input.tokens,
+        headline: input.headline,
+        subhead: input.subhead,
+        captureNode,
+        width: input.width,
+        height: input.height,
+      });
   const svg = await satori(tree, {
     width: input.width,
     height: input.height,
@@ -470,6 +488,169 @@ function frameTree(input: {
         paddingBottom: input.paddingY,
         paddingLeft: input.paddingX,
         paddingRight: input.paddingX,
+      },
+      children,
+    },
+  };
+}
+
+function wrapText(value: string, maxChars: number, maxLines = 4): string[] {
+  const words = value.trim().split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current.length === 0 ? word : `${current} ${word}`;
+    if (candidate.length <= maxChars) {
+      current = candidate;
+    } else {
+      if (current.length > 0) {
+        lines.push(current);
+      }
+      current = word;
+    }
+  }
+  if (current.length > 0) {
+    lines.push(current);
+  }
+  return lines.slice(0, maxLines);
+}
+
+function heroTree(input: {
+  tokens: DesignTokens;
+  headline: string;
+  subhead: string;
+  captureNode?: SatoriNode;
+  width: number;
+  height: number;
+}): SatoriNode {
+  const paddingX = Math.round(input.width * 0.075);
+  const paddingY = Math.round(input.height * 0.045);
+  const headlineSize = Math.max(24, Math.round(input.width * 0.066));
+  const subheadSize = Math.max(16, Math.round(input.width * 0.032));
+  const gap = Math.round(input.height * 0.018);
+  const lineWidth = input.width - paddingX * 2;
+  const headlineChars = Math.max(8, Math.floor(lineWidth / (headlineSize * 0.52)));
+  const subheadChars = Math.max(8, Math.floor(lineWidth / (subheadSize * 0.5)));
+  const headlineLines = wrapText(input.headline, headlineChars, 3);
+  const subheadLines = wrapText(input.subhead, subheadChars, 3);
+  const text: SatoriNode[] = [
+    {
+      type: 'div',
+      props: {
+        style: {
+          display: 'flex',
+          width: '100%',
+          flexDirection: 'column',
+          fontSize: headlineSize,
+          lineHeight: 1.08,
+          letterSpacing: -0.5,
+          color: input.tokens.color.text,
+          fontFamily: input.tokens.font.family,
+        },
+        children: headlineLines.map((line) => ({
+          type: 'div',
+          props: { style: { display: 'flex' }, children: line },
+        })),
+      },
+    },
+  ];
+  if (input.subhead) {
+    text.push({
+      type: 'div',
+      props: {
+        style: {
+          display: 'flex',
+          width: '100%',
+          flexDirection: 'column',
+          fontSize: subheadSize,
+          lineHeight: 1.3,
+          color: input.tokens.color.secondary,
+          fontFamily: input.tokens.font.family,
+        },
+        children: subheadLines.map((line) => ({
+          type: 'div',
+          props: { style: { display: 'flex' }, children: line },
+        })),
+      },
+    });
+  }
+  const children: SatoriNode[] = [
+    {
+      type: 'div',
+      props: {
+        style: {
+          display: 'flex',
+          position: 'absolute',
+          top: -Math.round(input.width * 0.16),
+          right: -Math.round(input.width * 0.12),
+          width: Math.round(input.width * 0.55),
+          height: Math.round(input.width * 0.55),
+          borderRadius: '50%',
+          backgroundColor: input.tokens.color.accent,
+          opacity: 0.12,
+        },
+        children: [],
+      },
+    },
+    {
+      type: 'div',
+      props: { style: { display: 'flex', flexDirection: 'column', gap }, children: text },
+    },
+  ];
+  if (input.captureNode) {
+    children.push({
+      type: 'div',
+      props: {
+        style: {
+          display: 'flex',
+          flexGrow: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          marginTop: Math.round(gap * 1.5),
+        },
+        children: [input.captureNode],
+      },
+    });
+  }
+  if (input.tokens.logo) {
+    children.push({
+      type: 'div',
+      props: {
+        style: {
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          marginTop: Math.round(input.height * 0.02),
+        },
+        children: [
+          {
+            type: 'img',
+            props: {
+              src: dataUri(cachedFile(input.tokens.logo.path)),
+              width: 72,
+              height: 72,
+              style: { width: 72, height: 72, borderRadius: 16 },
+            },
+          },
+        ],
+      },
+    });
+  }
+  return {
+    type: 'div',
+    props: {
+      style: {
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        position: 'relative',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        backgroundImage: `linear-gradient(180deg, ${input.tokens.color.surface} 0%, ${input.tokens.color.background} 100%)`,
+        paddingTop: paddingY,
+        paddingBottom: paddingY,
+        paddingLeft: paddingX,
+        paddingRight: paddingX,
       },
       children,
     },
