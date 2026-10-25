@@ -123,6 +123,15 @@ This writes the scaffold with the correct `$AGENTSHIP_CAPTURE_OUT` wiring, keeps
 npm run capture:flow -- --prompt "home list, then settings" --provider maestro --app /path/to/app
 ```
 
+The generator only **writes** the flow file — no screenshots exist yet. To produce them, run the flow (the provider command does this), with a booted simulator and the app installed:
+
+```bash
+# manual equivalent (set AGENTSHIP_CAPTURE_OUT to a writable dir first)
+maestro test .maestro/agentship-capture.yaml --debug-output "$AGENTSHIP_CAPTURE_OUT/artifacts"
+```
+
+or, end to end: `capture_screenshots` (MCP) / `npm run dogfood -- --capture`, which executes the configured command and copies the PNGs into `$AGENTSHIP_CAPTURE_OUT`. Then `render_screenshots` turns them into store-sized assets.
+
 ## After capture
 
 ```bash

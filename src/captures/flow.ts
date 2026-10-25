@@ -58,7 +58,7 @@ appId: ${appId}
   const relative = input.outputDir ?? '.maestro/agentship-capture.yaml';
   const file = write(root, relative, flow);
   const command =
-    'maestro test .maestro/agentship-capture.yaml && cp -R ~/.maestro/tests/*/screenshots/* "$AGENTSHIP_CAPTURE_OUT/" 2>/dev/null || true';
+    'maestro test .maestro/agentship-capture.yaml --debug-output "$AGENTSHIP_CAPTURE_OUT/artifacts" && (find "$AGENTSHIP_CAPTURE_OUT/artifacts" -name "*.png" -exec cp {} "$AGENTSHIP_CAPTURE_OUT/" \\; ; find ~/.maestro/tests -name "*.png" -exec cp {} "$AGENTSHIP_CAPTURE_OUT/" \\;) 2>/dev/null || true';
   return {
     files: [file],
     command,
@@ -66,7 +66,8 @@ appId: ${appId}
     notes: [
       'Replace appId if it differs from the project identity.',
       'Expand the TODO lines from the prompt, one takeScreenshot per screen.',
-      'Maestro screenshot artifact paths vary by version; adjust the cp source if the run finds no images.',
+      'This only writes the flow; screenshots appear after the command runs (boot a simulator and install the app first, or run capture_screenshots).',
+      'The command copies PNGs from --debug-output and ~/.maestro/tests; adjust if your Maestro version writes elsewhere.',
     ],
   };
 }
