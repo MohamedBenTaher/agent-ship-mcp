@@ -270,7 +270,7 @@ async function renderFramed(input: {
             ? {}
             : {
                 borderRadius: Math.round(input.width * 0.045),
-                boxShadow: '0 30px 80px rgba(0, 0, 0, 0.22)',
+                border: '1px solid rgba(0, 0, 0, 0.08)',
               }),
         },
       },
