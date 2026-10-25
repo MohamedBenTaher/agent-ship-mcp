@@ -175,10 +175,7 @@ export async function captureFromProject(project: Project): Promise<CaptureRun> 
   };
 }
 
-async function scanDirectory(
-  directory: string,
-  findings: Finding[],
-): Promise<CapturedImage[]> {
+async function scanDirectory(directory: string, findings: Finding[]): Promise<CapturedImage[]> {
   const files: string[] = [];
   const walk = (current: string, depth: number): void => {
     if (depth > 2 || !existsSync(current)) {
