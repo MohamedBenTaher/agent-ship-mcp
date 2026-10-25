@@ -26,6 +26,7 @@
     "e2e": "npm run build && node --disable-warning=ExperimentalWarning --import tsx scripts/e2e.ts",
     "dogfood": "node --disable-warning=ExperimentalWarning --import tsx scripts/dogfood.ts",
     "capture:flow": "node --disable-warning=ExperimentalWarning --import tsx scripts/capture-flow.ts",
+    "map:screens": "node --disable-warning=ExperimentalWarning --import tsx scripts/map-screens.ts",
     "corpus": "node --disable-warning=ExperimentalWarning --import tsx scripts/corpus.ts",
     "corpus:add": "node --disable-warning=ExperimentalWarning --import tsx scripts/corpus-add.ts",
     "bench:render": "node --disable-warning=ExperimentalWarning --import tsx scripts/bench-render.ts",
