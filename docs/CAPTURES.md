@@ -107,6 +107,18 @@ Any command works if it saves images into `$AGENTSHIP_CAPTURE_OUT`. For Detox, c
 }
 ```
 
+## Prompt-driven flow generation
+
+Instead of hand-writing the flow, ask the client agent to generate it from a prompt, then fill the TODOs and run the provider:
+
+```text
+generate_capture_flow
+  prompt: "home list, then the saved tab, then settings"
+  provider: maestro | flutter | detox
+```
+
+This writes the scaffold with the correct `$AGENTSHIP_CAPTURE_OUT` wiring, keeps one `takeScreenshot` per screen, and returns the exact run command plus the `captures` config to add to `agentship.project.json`. For Flutter it writes both the `integration_test` and the `test_driver` driver; for Maestro it writes a `.maestro/agentship-capture.yaml`; for Detox an `e2e/agentship-capture.e2e.js`. The prompt is embedded as a comment so the agent can expand it into concrete taps.
+
 ## After capture
 
 ```bash

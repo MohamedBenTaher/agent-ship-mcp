@@ -42,6 +42,10 @@ It reads the practices from a sealed packet (`packetId`), the practices you pass
 
 `agentship.tokens.json` (colors, fonts, logo, background) is still the way to replace inferred design values. See `extract_design`.
 
+## HTML report
+
+`generate_report` renders `agentship-report.html` in the app repo: project facts, a pipeline checklist with done/pending per step, grouped findings, rendered assets, metadata drafts, privacy practices, and the sealed packet's review and store status. Run it after any step to see everything that has been done so far.
+
 ## Order of operations
 
 1. `detect_project` → `extract_design`

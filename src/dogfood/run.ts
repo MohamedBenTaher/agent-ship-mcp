@@ -11,6 +11,12 @@ import {
   runRenderScreenshots,
 } from '../pipeline.js';
 import { resolveProjectRoot } from '../project/root.js';
+import {
+  dedupe,
+  type GroupedFindings,
+  groupFindings,
+  normalizeFindings,
+} from '../report/groups.js';
 import { loadSnapshot } from '../snapshot.js';
 
 export type DogfoodOptions = {
@@ -22,8 +28,6 @@ export type DogfoodOptions = {
   /** Run the configured capture provider (including a command) before rendering. */
   capture?: boolean;
 };
-
-export type DogfoodGroup = 'inputs' | 'project' | 'screenshots' | 'privacy' | 'warnings';
 
 export type DogfoodReport = {
   generatedAt: string;
@@ -41,34 +45,12 @@ export type DogfoodReport = {
   renderedAssets: Array<{ slot: string; width: number; height: number; path: string }>;
   capturesSource?: string;
   hints: Record<string, string | string[]>;
-  groups: Record<DogfoodGroup, Finding[]>;
+  groups: GroupedFindings;
   nextSteps: string[];
   markdown: string;
 };
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg']);
-
-const INPUT_IDS = new Set([
-  'apple.privacy_policy_url.missing',
-  'google.privacy_policy_url.missing',
-  'apple.support_url.missing',
-  'apple.marketing_url.missing',
-  'asset.play_icon',
-  'metadata.required.missing',
-  'metadata.copy.ungrounded',
-  'apple.demo_account.missing',
-  'locale.draft_translation',
-]);
-
-const PROJECT_IDS = new Set([
-  'project.identity.conflict',
-  'project.identity.ios',
-  'project.identity.android',
-  'project.identity.dynamic_config',
-  'project.framework.ambiguous',
-  'project.root.missing',
-  'design.splash.missing',
-]);
 
 /** Common places an app repo already keeps simulator screenshots. */
 const CAPTURE_DIRECTORIES = [
@@ -209,81 +191,7 @@ export async function runDogfood(options: DogfoodOptions = {}): Promise<DogfoodR
   return base;
 }
 
-function dedupe(findings: Finding[]): Finding[] {
-  const seen = new Set<string>();
-  const out: Finding[] = [];
-  for (const item of findings) {
-    const key = `${item.severity}|${item.id}|${item.store}|${item.field ?? ''}`;
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    out.push(item);
-  }
-  return out.sort((a, b) => {
-    if (a.severity !== b.severity) {
-      return a.severity === 'blocker' ? -1 : 1;
-    }
-    return a.id.localeCompare(b.id);
-  });
-}
-
-/**
- * The same gap can arrive twice: once as a dedicated blocker and once as
- * `metadata.required.missing` for the same field. Keep the specific one.
- */
-function normalizeFindings(findings: Finding[]): Finding[] {
-  const coveredFields = new Set<string>();
-  for (const item of findings) {
-    if (
-      item.id === 'apple.privacy_policy_url.missing' ||
-      item.id === 'google.privacy_policy_url.missing'
-    ) {
-      coveredFields.add('privacyPolicyUrl');
-    }
-    if (item.id === 'apple.support_url.missing') {
-      coveredFields.add('supportUrl');
-    }
-  }
-  return findings.filter(
-    (item) =>
-      !(
-        item.id === 'metadata.required.missing' &&
-        item.field !== undefined &&
-        coveredFields.has(item.field)
-      ),
-  );
-}
-
 const AUTOMATION_DIRECTORIES = ['.maestro', 'e2e', '.e2e'];
-
-function groupFindings(findings: Finding[]): DogfoodReport['groups'] {
-  const groups: DogfoodReport['groups'] = {
-    inputs: [],
-    project: [],
-    screenshots: [],
-    privacy: [],
-    warnings: [],
-  };
-  for (const item of findings) {
-    if (item.severity === 'warning') {
-      groups.warnings.push(item);
-      continue;
-    }
-    if (item.id.startsWith('asset.capture') || item.id === 'asset.spec') {
-      groups.screenshots.push(item);
-    } else if (item.id.startsWith('privacy.')) {
-      groups.privacy.push(item);
-    } else if (INPUT_IDS.has(item.id)) {
-      groups.inputs.push(item);
-    } else if (PROJECT_IDS.has(item.id)) {
-      groups.project.push(item);
-    } else {
-      groups.project.push(item);
-    }
-  }
-  return groups;
-}
 
 function projectHints(report: DogfoodReport): Record<string, string | string[]> {
   const hints: Record<string, string | string[]> = {};

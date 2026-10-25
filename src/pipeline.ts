@@ -6,6 +6,7 @@ import {
   countDescendants,
   latestStatuses,
   lineageRoot,
+  listReviewDecisions,
   listSubmitSteps,
   loadAttempt,
   loadPacket,
@@ -17,6 +18,7 @@ import {
   statusCount,
 } from './db.js';
 import { extractDesign } from './design/tokens.js';
+import type { DogfoodReport } from './dogfood/run.js';
 import {
   type Asset,
   blockers,
@@ -33,7 +35,7 @@ import {
   type Store,
   sha256,
 } from './domain.js';
-import { packetDir, workDir } from './home.js';
+import { agentshipHome, packetDir, workDir } from './home.js';
 import { LaunchKitRefusal, type LaunchKitResult, writeLaunchKit } from './launch/kit.js';
 import { buildMetadata } from './metadata/build.js';
 import { launchKitAllowed } from './monitor/machine.js';
@@ -51,6 +53,8 @@ import {
   renderFeatureGraphic,
   renderScreenshots,
 } from './render/render.js';
+import { dedupe, groupFindings, normalizeFindings } from './report/groups.js';
+import { type ReportExtras, renderReportHtml } from './report/html.js';
 import { applyRescueEdits, draftsFromManifest } from './rescue/apply.js';
 import {
   approvalGap,
@@ -60,6 +64,7 @@ import {
   recordReviewDecision,
 } from './review/decision.js';
 import { writeReviewPage } from './review/page.js';
+import { loadSnapshot } from './snapshot.js';
 import { appleCredsFromEnv, planFor, playCredsFromEnv, requestHash } from './stores/clients.js';
 import { fetchHttpClient, type HttpClient } from './stores/http.js';
 import {
@@ -160,7 +165,7 @@ export async function runRenderScreenshots(input: {
 }): Promise<{ assets: Asset[]; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
   const key = projectKey(project.root);
-  const captures = input.captures?.length ? input.captures : storedCaptures(key, project);
+  const captures = input.captures?.length ? input.captures : storedCaptures(key);
   if (captures.length === 0) {
     throw new Error(
       'No captures are available. Run capture_screenshots first, or pass captures explicitly. The renderer does not launch a simulator.',
@@ -190,7 +195,7 @@ export async function runRenderScreenshots(input: {
   return rendered;
 }
 
-function storedCaptures(key: string, project: Project): CaptureInput[] {
+function storedCaptures(key: string): CaptureInput[] {
   const stored =
     loadWork<Array<{ id: string; locale: string; sourcePath: string }>>(key, 'captures') ?? [];
   return stored
@@ -381,6 +386,154 @@ export async function runGeneratePrivacyPolicy(input: {
     warnings: draft.warnings,
     missing: draft.missing,
   };
+}
+
+export async function runGenerateReport(input: {
+  projectRoot: string;
+  packetId?: string;
+  outputPath?: string;
+}): Promise<{
+  path: string;
+  summary: {
+    blockers: number;
+    warnings: number;
+    stores: Store[];
+    framework: Project['framework'];
+    packetId?: string;
+  };
+}> {
+  const project = await requireProject(input.projectRoot);
+  const key = projectKey(project.root);
+  const stores: Store[] = [];
+  if (project.platforms.includes('ios')) {
+    stores.push('apple');
+  }
+  if (project.platforms.includes('android')) {
+    stores.push('google');
+  }
+  if (stores.length === 0) {
+    stores.push('apple', 'google');
+  }
+  const locales = project.locales.length > 0 ? project.locales : ['en-US'];
+  const captures =
+    loadWork<Array<{ id: string; locale: string; sourcePath: string }>>(key, 'captures') ?? [];
+  const captureRun = loadWork<{ provider: string; directory?: string; command?: string }>(
+    key,
+    'captureRun',
+  );
+  const assets = loadWork<Asset[]>(key, 'assets') ?? [];
+  const drafts = loadWork<MetadataDraft[]>(key, 'drafts') ?? [];
+  const practices = loadWork<DataPractice[]>(key, 'practices') ?? [];
+  const gate = await preflight({ project, stores, locales, drafts, assets });
+  const findings = normalizeFindings(dedupe(gate.findings));
+  const policyPath = path.join(project.root, 'agentship.privacy-policy.md');
+  const report: DogfoodReport = {
+    generatedAt: new Date().toISOString(),
+    appPath: project.root,
+    home: agentshipHome(),
+    snapshotVersion: loadSnapshot().snapshot_version,
+    framework: project.framework,
+    displayName: project.identity.displayName,
+    version: project.identity.version,
+    bundleId: project.identity.ios?.bundleId,
+    applicationId: project.identity.android?.applicationId,
+    stores,
+    locales,
+    findings,
+    renderedAssets: assets.map((asset) => ({
+      slot: asset.slot,
+      width: asset.width,
+      height: asset.height,
+      path: asset.path,
+    })),
+    capturesSource: captureRun?.directory ?? captureRun?.command,
+    hints: {},
+    groups: groupFindings(findings),
+    nextSteps: reportNextSteps({
+      stores,
+      locales,
+      findings,
+      assets,
+      drafts,
+      practices,
+      hasPolicy: existsSync(policyPath),
+      hasCaptures: captures.length > 0,
+    }),
+    markdown: '',
+  };
+  const extras: ReportExtras = {
+    metadataDrafts: drafts,
+    practices,
+    privacyPolicyPath: existsSync(policyPath) ? policyPath : undefined,
+  };
+  if (input.packetId) {
+    const loaded = loadPacket(input.packetId);
+    if (loaded) {
+      const decisions = listReviewDecisions(input.packetId);
+      extras.packet = {
+        id: loaded.manifest.id,
+        hash: loaded.manifest.id,
+        stores: loaded.manifest.stores,
+        locales: loaded.manifest.locales,
+        review: decisions.at(-1)?.decision,
+        statuses: latestStatuses(input.packetId).map((status) => ({
+          store: status.store,
+          state: status.internal,
+          source: status.source,
+        })),
+      };
+    }
+  }
+  const html = await renderReportHtml(report, extras);
+  const target = input.outputPath
+    ? path.resolve(project.root, input.outputPath)
+    : path.join(project.root, 'agentship-report.html');
+  writeFileSync(target, html);
+  return {
+    path: target,
+    summary: {
+      blockers: findings.filter((item) => item.severity === 'blocker').length,
+      warnings: findings.filter((item) => item.severity === 'warning').length,
+      stores,
+      framework: project.framework,
+      packetId: input.packetId,
+    },
+  };
+}
+
+function reportNextSteps(input: {
+  stores: Store[];
+  locales: string[];
+  findings: Finding[];
+  assets: Asset[];
+  drafts: MetadataDraft[];
+  practices: DataPractice[];
+  hasPolicy: boolean;
+  hasCaptures: boolean;
+}): string[] {
+  const steps: string[] = [];
+  if (!input.hasCaptures && input.assets.length === 0) {
+    steps.push(
+      'Run capture_screenshots (or generate_capture_flow to write a Maestro/Flutter/Detox flow), then render_screenshots.',
+    );
+  }
+  if (input.drafts.length === 0) {
+    steps.push('Run build_metadata to draft listing copy.');
+  }
+  if (input.practices.length === 0) {
+    steps.push('Run map_store_differences with your data practices, then generate_privacy_policy.');
+  }
+  if (!input.hasPolicy) {
+    steps.push(
+      'Run generate_privacy_policy and host the resulting file, then set privacyPolicyUrl.',
+    );
+  }
+  const blockers = input.findings.filter((item) => item.severity === 'blocker');
+  if (blockers.length > 0) {
+    steps.push(`Fix ${blockers.length} blocker(s) listed under Findings, then re-run preflight.`);
+  }
+  steps.push('Seal the packet, open_review, record_review_decision, then submit (dry-run first).');
+  return steps;
 }
 
 export async function runSeal(input: {

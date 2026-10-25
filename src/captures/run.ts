@@ -62,7 +62,7 @@ export async function captureFromProject(project: Project): Promise<CaptureRun> 
     return {
       provider: 'auto',
       directory,
-      captures: await scanDirectory(directory, project, findings),
+      captures: await scanDirectory(directory, findings),
       findings,
       durationMs: Date.now() - startedAt,
     };
@@ -92,7 +92,7 @@ export async function captureFromProject(project: Project): Promise<CaptureRun> 
     return {
       provider: 'directory',
       directory,
-      captures: await scanDirectory(directory, project, findings),
+      captures: await scanDirectory(directory, findings),
       findings,
       durationMs: Date.now() - startedAt,
     };
@@ -152,7 +152,7 @@ export async function captureFromProject(project: Project): Promise<CaptureRun> 
       }),
     );
   }
-  const captures = await scanDirectory(output, project, findings);
+  const captures = await scanDirectory(output, findings);
   if (captures.length === 0) {
     findings.push(
       finding({
@@ -177,7 +177,6 @@ export async function captureFromProject(project: Project): Promise<CaptureRun> 
 
 async function scanDirectory(
   directory: string,
-  project: Project,
   findings: Finding[],
 ): Promise<CapturedImage[]> {
   const files: string[] = [];

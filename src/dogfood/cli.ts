@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defaultProjectRoot } from '../project/root.js';
+import { renderReportHtml } from '../report/html.js';
 import { runDogfood } from './run.js';
 
 type Flags = Record<string, string | undefined>;
@@ -44,10 +45,13 @@ export async function runCli(argv: string[]): Promise<void> {
   });
   const outFile = path.resolve(args.out ?? 'dogfood-report.md');
   writeFileSync(outFile, report.markdown);
+  const htmlFile = outFile.replace(/\.md$/, '.html');
+  writeFileSync(htmlFile, await renderReportHtml(report));
   const blockers = report.findings.filter((item) => item.severity === 'blocker').length;
   const warnings = report.findings.filter((item) => item.severity === 'warning').length;
   process.stdout.write(
     `Dogfood report: ${outFile}\n` +
+      `HTML report: ${htmlFile}\n` +
       `App: ${report.appPath}\n` +
       `Framework: ${report.framework ?? 'not detected'} · Stores: ${report.stores.join(', ')}\n` +
       `Blockers: ${blockers} · Warnings: ${warnings}\n`,

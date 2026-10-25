@@ -96,10 +96,12 @@ The wrapper keeps your app directory as the project root, builds the MCP checkou
 
 ## Bring your own captures, assets, and copy
 
-- **Captures.** Configure a provider in `agentship.project.json` under `captures` (a directory, or a command that writes into `$AGENTSHIP_CAPTURE_OUT`), then `capture_screenshots` stores the set and `render_screenshots` uses it with no arguments. Recipes for Maestro, Flutter `integration_test`, Detox, and plain directories are in [docs/CAPTURES.md](docs/CAPTURES.md). The tool runs your command; it never launches the simulator by itself.
+- **Captures.** Configure a provider in `agentship.project.json` under `captures` (a directory, or a command that writes into `$AGENTSHIP_CAPTURE_OUT`), then `capture_screenshots` stores the set and `render_screenshots` uses it with no arguments. `generate_capture_flow` writes a Maestro, Flutter `integration_test`, or Detox flow from a natural-language prompt describing the screens. Recipes are in [docs/CAPTURES.md](docs/CAPTURES.md). The tool runs your command; it never launches the simulator by itself.
 - **Polished assets.** `customAssets` in `agentship.project.json` replaces any rendered slot and locale with your own file at seal time, still validated against the snapshot.
 - **Copy.** `metadataOverrides` overrides drafted metadata per store and locale before preflight and sealing.
 - **Privacy policy.** `generate_privacy_policy` drafts a policy from the recorded practices and security answers and writes it into the app repo; missing facts are marked TODO. It is not legal advice and it does not file anything.
+
+- **Report.** `generate_report` renders `agentship-report.html` — a dashboard of the project, pipeline step status, findings, rendered assets, metadata, privacy practices, and packet status. `npm run dogfood` also writes `dogfood-report.html` next to the markdown.
 
 Details: [docs/CUSTOM-RESOURCES.md](docs/CUSTOM-RESOURCES.md).
 
@@ -158,9 +160,11 @@ Implemented:
 - `render_screenshots`
 - `render_feature_graphic`
 - `capture_screenshots`
+- `generate_capture_flow`
 - `build_metadata`
 - `map_store_differences`
 - `generate_privacy_policy`
+- `generate_report`
 - `seal_packet`
 - `open_review`
 - `record_review_decision`

@@ -371,7 +371,9 @@ async function main(): Promise<void> {
       'explain_store_error',
       'export_launch_kit',
       'extract_design',
+      'generate_capture_flow',
       'generate_privacy_policy',
+      'generate_report',
       'get_packet',
       'map_store_differences',
       'monitor',
@@ -386,7 +388,7 @@ async function main(): Promise<void> {
       'verify',
     ];
     if (tools.join(',') !== expectedTools.join(',')) {
-      throw new Error(`expected 19 tools, found ${tools.length}: ${tools.join(', ')}`);
+      throw new Error(`expected 21 tools, found ${tools.length}: ${tools.join(', ')}`);
     }
     const projects = [
       await runProject(client, 'react-native-basic'),
