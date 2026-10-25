@@ -30,6 +30,8 @@ type Golden = {
     'play.phone': string;
     'play.feature_graphic': string;
   };
+  /** Rasterisation differs between native platforms; compare per platform. */
+  sha256ByPlatform?: Record<string, Golden['sha256']>;
 };
 
 type Rgb = { r: number; g: number; b: number };
@@ -92,11 +94,16 @@ describe('screenshot studio', () => {
       `feature caption starts at x=${coverInk}, center-80% padding is ${coverBox.paddingX}`,
     );
 
+    const platformKey = `${process.platform}-${process.arch}`;
     if (process.env.UPDATE_GOLDENS === '1') {
-      golden.sha256 = first.hashes;
+      golden.sha256ByPlatform = {
+        ...(golden.sha256ByPlatform ?? {}),
+        [platformKey]: first.hashes,
+      };
       writeFileSync(goldenPath, `${JSON.stringify(golden, null, 2)}\n`);
     }
-    assert.deepEqual(first.hashes, golden.sha256);
+    const expected = golden.sha256ByPlatform?.[platformKey] ?? golden.sha256;
+    assert.deepEqual(first.hashes, expected);
   });
 
   it('emits an iPad screenshot only when the project supports iPad', async () => {
