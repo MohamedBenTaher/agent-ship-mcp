@@ -26,19 +26,15 @@ function appIdFrom(root: string): string | undefined {
 
 async function main(): Promise<void> {
   const args = flags(process.argv.slice(2));
-  const prompt = args.prompt;
   const provider = args.provider;
-  if (!prompt?.trim()) {
-    throw new Error(
-      'Usage: npm run capture:flow -- --prompt "..." --provider maestro|flutter|detox [--app <dir>] [--app-id <id>]',
-    );
-  }
   if (provider !== 'maestro' && provider !== 'flutter' && provider !== 'detox') {
-    throw new Error('--provider must be one of: maestro, flutter, detox');
+    throw new Error(
+      'Usage: npm run capture:flow -- --provider maestro|flutter|detox [--prompt "..."] [--app <dir>] [--app-id <id>]',
+    );
   }
   const root = resolveProjectRoot(args.app);
   const result = generateCaptureFlow(root, {
-    prompt,
+    prompt: args.prompt,
     provider: provider as FlowProvider,
     appId: args['app-id'] ?? appIdFrom(root),
     applicationId: args['application-id'],

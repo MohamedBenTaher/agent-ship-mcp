@@ -375,6 +375,7 @@ async function main(): Promise<void> {
       'generate_privacy_policy',
       'generate_report',
       'get_packet',
+      'map_app_screens',
       'map_store_differences',
       'monitor',
       'open_review',
@@ -388,7 +389,7 @@ async function main(): Promise<void> {
       'verify',
     ];
     if (tools.join(',') !== expectedTools.join(',')) {
-      throw new Error(`expected 21 tools, found ${tools.length}: ${tools.join(', ')}`);
+      throw new Error(`expected 22 tools, found ${tools.length}: ${tools.join(', ')}`);
     }
     const projects = [
       await runProject(client, 'react-native-basic'),

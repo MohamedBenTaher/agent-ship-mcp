@@ -22,6 +22,7 @@ const EXPECTED_TOOLS = [
   'generate_privacy_policy',
   'generate_report',
   'get_packet',
+  'map_app_screens',
   'map_store_differences',
   'monitor',
   'open_review',

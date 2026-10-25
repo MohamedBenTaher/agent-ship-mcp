@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { captureFromProject } from './captures/run.js';
 import {
@@ -46,6 +46,7 @@ import { checklistStepsFor } from './policy/checklist.js';
 import { preflight } from './preflight/run.js';
 import { generatePrivacyPolicy } from './privacy/policy.js';
 import { projectPrivacy } from './privacy/project.js';
+import { appRenderedDir } from './project/paths.js';
 import { discover, missingIdentity, projectKey, readProject } from './project/read.js';
 import {
   type CaptionInput,
@@ -179,9 +180,10 @@ export async function runRenderScreenshots(input: {
     project,
     outputDir: path.join(workDir(key), 'rendered'),
   });
+  const published = publishRendered(project, rendered.assets);
   const previous = loadWork<Asset[]>(key, 'assets') ?? [];
   const kept = previous.filter((asset) => asset.slot === 'play.feature_graphic');
-  saveWork(key, 'assets', [...kept, ...rendered.assets]);
+  saveWork(key, 'assets', [...kept, ...published]);
   saveWork(
     key,
     'captures',
@@ -192,7 +194,7 @@ export async function runRenderScreenshots(input: {
     })),
   );
   saveCaptions(key, captions, (item) => item.captureId.startsWith('feature-graphic:'));
-  return rendered;
+  return { assets: published, findings: rendered.findings };
 }
 
 function storedCaptures(key: string): CaptureInput[] {
@@ -215,6 +217,28 @@ function defaultCaptions(project: Project, captures: CaptureInput[]): CaptionInp
 
 function firstSentence(source: string): string {
   return (source.split(/(?<=\.)\s/)[0] ?? source).replace(/\s+/g, ' ').trim();
+}
+
+function publishRendered(project: Project, assets: Asset[]): Asset[] {
+  const directory = appRenderedDir(project.root);
+  mkdirSync(directory, { recursive: true });
+  const counts = new Map<string, number>();
+  return assets.map((asset) => {
+    const base = `${asset.slot.replaceAll('.', '-')}-${asset.locale}`;
+    const index = (counts.get(base) ?? 0) + 1;
+    counts.set(base, index);
+    const target = path.join(directory, `${base}-${index}.png`);
+    copyFileSync(asset.path, target);
+    return { ...asset, path: target };
+  });
+}
+
+function renderFeatureAsset(project: Project, asset: Asset | undefined): Asset | undefined {
+  if (!asset) {
+    return undefined;
+  }
+  const [published] = publishRendered(project, [asset]);
+  return published;
 }
 
 export async function runCaptureScreenshots(input: { projectRoot: string }): Promise<{
@@ -271,9 +295,10 @@ export async function runRenderFeature(input: {
     project,
     outputDir: path.join(workDir(key), 'rendered'),
   });
+  const published = renderFeatureAsset(project, rendered.asset);
   const previous = loadWork<Asset[]>(key, 'assets') ?? [];
   const kept = previous.filter((asset) => asset.slot !== 'play.feature_graphic');
-  saveWork(key, 'assets', rendered.asset ? [...kept, rendered.asset] : kept);
+  saveWork(key, 'assets', published ? [...kept, published] : kept);
   const featureCaption = {
     captureId: `feature-graphic:${locale}`,
     locale,
@@ -281,7 +306,7 @@ export async function runRenderFeature(input: {
     subhead,
   };
   saveCaptions(key, [featureCaption], (item) => item.captureId !== featureCaption.captureId);
-  return rendered;
+  return { asset: published, findings: rendered.findings };
 }
 
 function saveCaptions(

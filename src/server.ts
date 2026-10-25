@@ -10,6 +10,7 @@ import { registerGenerateCaptureFlow } from './tools/generate_capture_flow.js';
 import { registerGeneratePrivacyPolicy } from './tools/generate_privacy_policy.js';
 import { registerGenerateReport } from './tools/generate_report.js';
 import { registerGetPacket } from './tools/get_packet.js';
+import { registerMapAppScreens } from './tools/map_app_screens.js';
 import { registerMapStoreDifferences } from './tools/map_store_differences.js';
 import { registerMonitor } from './tools/monitor.js';
 import { registerOpenReview } from './tools/open_review.js';
@@ -38,6 +39,7 @@ export function createServer(): McpServer {
   registerMapStoreDifferences(server);
   registerGeneratePrivacyPolicy(server);
   registerGenerateReport(server);
+  registerMapAppScreens(server);
   registerSealPacket(server);
   registerOpenReview(server);
   registerRecordReviewDecision(server);

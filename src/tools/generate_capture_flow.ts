@@ -12,12 +12,22 @@ export function registerGenerateCaptureFlow(server: McpServer): void {
       description:
         'Write a capture flow (Maestro YAML, Flutter integration_test + driver, or Detox test) from a natural-language prompt describing the screens to capture. The generated file wires screenshots into the capture provider output directory and returns the exact command and the captures config to add to agentship.project.json. The client agent is expected to expand the prompt into concrete taps and keep one screenshot per screen.',
       inputSchema: z.object({
-        prompt: z.string(),
+        prompt: z.string().optional(),
         provider: z.enum(['maestro', 'flutter', 'detox']),
         projectRoot: z.string().optional(),
         appId: z.string().optional(),
         applicationId: z.string().optional(),
         outputDir: z.string().optional(),
+        screens: z
+          .array(
+            z.object({
+              id: z.string(),
+              name: z.string(),
+              features: z.array(z.string()),
+              route: z.string().optional(),
+            }),
+          )
+          .optional(),
       }),
     },
     async (input) => {
@@ -35,6 +45,7 @@ export function registerGenerateCaptureFlow(server: McpServer): void {
             appId,
             applicationId: input.applicationId,
             outputDir: input.outputDir,
+            screens: input.screens,
           }),
         );
       } catch (error) {

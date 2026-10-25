@@ -56,11 +56,13 @@ describe('capture flow generation', () => {
     assert.match(result.command, /detox test/);
   });
 
-  it('rejects an empty prompt', () => {
-    assert.throws(
-      () => generateCaptureFlow('x', { prompt: '  ', provider: 'maestro' }),
-      /needs a prompt/,
-    );
+  it('falls back to a single home screen when no prompt or map exists', async () => {
+    const root = await stageFixturePath('react-native-basic');
+    dirs.push(root);
+    const result = generateCaptureFlow(root, { prompt: '  ', provider: 'maestro' });
+    const text = readFileSync(result.files[0]!, 'utf8');
+    assert.match(text, /takeScreenshot: 01-home/);
+    assert.deepEqual(result.screens, ['01-home']);
   });
 });
 

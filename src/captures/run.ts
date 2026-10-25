@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { type Finding, finding, type Project, sha256 } from '../domain.js';
+import { appScreensDir } from '../project/paths.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -41,35 +42,39 @@ export async function captureFromProject(project: Project): Promise<CaptureRun> 
   const config = project.storeHints.captures;
   const findings: Finding[] = [];
   if (!config) {
-    const directory = findCaptureDirectory(project.root);
-    if (!directory) {
-      return {
-        provider: 'auto',
-        captures: [],
-        findings: [
-          finding({
-            id: 'capture.directory.missing',
-            severity: 'blocker',
-            store: 'project',
-            stage: 'assets',
-            message: 'No capture directory was found and no capture provider is configured.',
-            fix: 'Add a `captures` block to agentship.project.json, or pass captures to render_screenshots.',
-          }),
-        ],
-        durationMs: Date.now() - startedAt,
-      };
+    const directory = ensureScreensDir(project.root);
+    if (listImages(directory).length === 0) {
+      const fallback = findCaptureDirectory(project.root);
+      if (fallback && fallback !== directory) {
+        copyImagesInto(fallback, directory);
+      }
+    }
+    const captures = await scanDirectory(directory, findings);
+    if (captures.length === 0) {
+      findings.push(
+        finding({
+          id: 'capture.directory.missing',
+          severity: 'blocker',
+          store: 'project',
+          stage: 'assets',
+          message: `No screenshots were found in ${directory}.`,
+          fix: `Drop PNG/JPEG screenshots into ${directory}, or configure a capture command in agentship.project.json.`,
+        }),
+      );
     }
     return {
       provider: 'auto',
       directory,
-      captures: await scanDirectory(directory, findings),
+      captures,
       findings,
       durationMs: Date.now() - startedAt,
     };
   }
 
   if (config.provider === 'directory') {
-    const directory = path.resolve(project.root, config.directory ?? 'screenshots');
+    const directory = config.directory
+      ? path.resolve(project.root, config.directory)
+      : ensureScreensDir(project.root);
     if (!existsSync(directory)) {
       findings.push(
         finding({
@@ -112,9 +117,7 @@ export async function captureFromProject(project: Project): Promise<CaptureRun> 
     return { provider: 'command', captures: [], findings, durationMs: Date.now() - startedAt };
   }
 
-  const output = path.join(project.root, '.agentship', 'captures');
-  rmSync(output, { recursive: true, force: true });
-  mkdirSync(output, { recursive: true });
+  const output = ensureScreensDir(project.root);
   const env = {
     ...process.env,
     AGENTSHIP_CAPTURE_OUT: output,
@@ -184,7 +187,9 @@ async function scanDirectory(directory: string, findings: Finding[]): Promise<Ca
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) {
-        walk(full, depth + 1);
+        if (entry.name !== 'rendered') {
+          walk(full, depth + 1);
+        }
       } else if (IMAGE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
         files.push(full);
       }
@@ -229,6 +234,28 @@ async function scanDirectory(directory: string, findings: Finding[]): Promise<Ca
     }
   }
   return captures;
+}
+
+function ensureScreensDir(root: string): string {
+  const directory = appScreensDir(root);
+  mkdirSync(directory, { recursive: true });
+  return directory;
+}
+
+function listImages(directory: string): string[] {
+  if (!existsSync(directory)) {
+    return [];
+  }
+  return readdirSync(directory).filter((name) =>
+    IMAGE_EXTENSIONS.has(path.extname(name).toLowerCase()),
+  );
+}
+
+function copyImagesInto(from: string, to: string): void {
+  mkdirSync(to, { recursive: true });
+  for (const name of listImages(from)) {
+    copyFileSync(path.join(from, name), path.join(to, name));
+  }
 }
 
 function findCaptureDirectory(root: string): string | undefined {
