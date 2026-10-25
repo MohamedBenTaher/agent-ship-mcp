@@ -28,7 +28,7 @@ async function main(): Promise<void> {
   const args = flags(process.argv.slice(2));
   const prompt = args.prompt;
   const provider = args.provider;
-  if (!prompt || !prompt.trim()) {
+  if (!prompt?.trim()) {
     throw new Error(
       'Usage: npm run capture:flow -- --prompt "..." --provider maestro|flutter|detox [--app <dir>] [--app-id <id>]',
     );
