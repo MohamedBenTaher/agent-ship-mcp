@@ -30,6 +30,9 @@ sources:
   apple_product_page:
     url: https://developer.apple.com/app-store/product-page/
     fetched_on: 2026-10-18
+  apple_asset_best_practices:
+    url: https://developer.apple.com/app-store/asset-best-practices/
+    fetched_on: 2026-11-24
   apple_statuses:
     url: https://developer.apple.com/help/app-store-connect/reference/app-information/app-and-submission-statuses/
     fetched_on: 2026-10-18
@@ -98,6 +101,27 @@ apple:
           Required for apps using the iOS 27.1 SDK or later, starting
           April 2027. Outer 1398×2034, inner 2007×2853 (portrait; swap
           for landscape). Out of v1.
+    best_practices:
+      source: apple_asset_best_practices
+      search_results_max_visible_screenshots: 3
+      asset_age_rating: "4+"
+      prohibited_in_assets:
+        - specific_pricing_or_discounts
+        - website_urls
+        - copyright_symbols
+        - unverifiable_claims_or_awards
+        - other_platforms_or_marketplaces
+        - apple_designated_recognitions
+      apple_designated_recognitions:
+        - "Editor's Choice"
+        - "App of the Day"
+        - "Game of the Day"
+        - "Apple Design Award"
+      principles:
+        - Depict the real app in use and focus on the core experience (App Review 2.3 Accurate Metadata); never use an entire slide for general accolades or a bare call to action.
+        - All store-displayed assets must meet a 4+ age rating even if the app is rated higher, use inclusive imagery for a global audience, and localize text for every supported language.
+        - Up to three screenshots appear in App Store Search results; state the obvious on the first slides, lead with the strongest features, and sequence slides into a cohesive story.
+        - Use intentional short text that enhances the visual rather than describing it, keep the focal point inside the center safe area, and keep palette, fonts, iconography, and tone cohesive across the app icon and screenshots.
     source: apple_screenshots
   metadata:
     name: { min_chars: 2, max_chars: 30, source: apple_app_info }

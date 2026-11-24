@@ -13,7 +13,7 @@ import {
   type Store,
   sha256,
 } from '../domain.js';
-import { policyHits } from '../metadata/limits.js';
+import { assetPolicyHits } from '../metadata/limits.js';
 import { loadSnapshot, pair } from '../snapshot.js';
 import { containedSize, featureGraphicBox } from './layout.js';
 import {
@@ -645,7 +645,7 @@ function captionPolicyFindings(headline: string, subhead: string): Finding[] {
     ['subhead', subhead],
   ] as const;
   for (const [field, value] of fields) {
-    const hit = policyHits(stripEmphasis(value));
+    const hit = assetPolicyHits(stripEmphasis(value));
     if (!hit) {
       continue;
     }
@@ -656,8 +656,8 @@ function captionPolicyFindings(headline: string, subhead: string): Finding[] {
         store: 'both',
         stage: 'assets',
         field,
-        message: `Screenshot caption ${field} contains the ranking or price claim "${hit}".`,
-        fix: 'Remove the claim. Captions and feature-graphic headlines use the metadata denylist.',
+        message: `Screenshot caption ${field} contains "${hit}", which violates store asset best practices (no ranking/price claims, discounts, URLs, copyright symbols, other platform names, or Apple-designated recognitions).`,
+        fix: 'Remove the prohibited claim, price, URL, copyright symbol, platform reference, or award from the caption.',
       }),
     );
   }

@@ -296,6 +296,27 @@ describe('screenshot studio', () => {
       ),
       true,
     );
+
+    for (const prohibited of [
+      "Editor's Choice *winner*",
+      'App of the Day *pick*',
+      'Also on *Android*',
+      'Visit *harbor.app* today',
+      'Only *$4.99* a year',
+      'Harbor © *2026*',
+    ]) {
+      const check = await runRenderScreenshots({
+        projectRoot: root,
+        stores: ['apple'],
+        captures: [{ id: 'list', path: path.join(captures, 'one.png'), locale: 'en-US' }],
+        captions: [{ captureId: 'list', locale: 'en-US', headline: prohibited, subhead: 'Shared' }],
+      });
+      assert.equal(
+        check.findings.some((item) => item.id === 'metadata.policy_wording'),
+        true,
+        `expected Apple Asset Best Practices warning for "${prohibited}"`,
+      );
+    }
   });
 
   it('warns when the Play phone set is under the snapshot target', async () => {

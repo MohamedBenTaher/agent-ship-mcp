@@ -11,7 +11,7 @@ import {
   type Store,
 } from '../domain.js';
 import { localeSupport } from '../locales.js';
-import { fieldTooLong, policyHits, titleHasEmoji } from '../metadata/limits.js';
+import { assetPolicyHits, fieldTooLong, policyHits, titleHasEmoji } from '../metadata/limits.js';
 import { referencedIosUsageKeys } from '../project/read.js';
 import { loadSnapshot, pair } from '../snapshot.js';
 
@@ -320,7 +320,7 @@ function captionFindings(captions: Array<{ headline: string; subhead: string }>)
       ['subhead', caption.subhead],
     ] as const;
     for (const [field, value] of fields) {
-      const hit = policyHits(value);
+      const hit = assetPolicyHits(value.replaceAll('*', ''));
       if (!hit) {
         continue;
       }
@@ -332,7 +332,7 @@ function captionFindings(captions: Array<{ headline: string; subhead: string }>)
           stage: 'assets',
           field,
           message: `${field} contains "${hit}".`,
-          fix: 'Remove ranking and price claims from screenshot captions and feature-graphic headlines.',
+          fix: 'Remove ranking/price claims, URLs, copyright symbols, competing platform names, and Apple-designated recognitions from screenshot captions and feature-graphic headlines.',
         }),
       );
     }

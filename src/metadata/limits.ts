@@ -3,6 +3,24 @@ import type { Snapshot } from '../snapshot.js';
 
 const DENY = ['best', '#1', 'top', 'new', 'free', 'discount', 'sale', 'million downloads', 'no. 1'];
 
+/**
+ * Apple App Store Asset Best Practices (https://developer.apple.com/app-store/asset-best-practices/)
+ * prohibits Apple-designated recognitions, other platform/marketplace names, specific pricing,
+ * website URLs, and copyright symbols inside screenshot/creative-asset copy.
+ */
+const ASSET_DENY_PHRASES = [
+  "editor's choice",
+  'editor’s choice',
+  'editors choice',
+  'app of the day',
+  'game of the day',
+  'apple design award',
+  'google play',
+  'play store',
+];
+
+const ASSET_DENY_WORDS = ['android', 'copyright'];
+
 export function exceedsLimit(value: string, max: number): boolean {
   const codePoints = [...value].length;
   return codePoints > max || value.length > max;
@@ -104,6 +122,39 @@ export function policyHits(value: string): string | undefined {
     if (pattern.test(value)) {
       return term;
     }
+  }
+  return undefined;
+}
+
+export function assetPolicyHits(value: string): string | undefined {
+  const base = policyHits(value);
+  if (base) {
+    return base;
+  }
+  const lower = value.toLowerCase();
+  for (const phrase of ASSET_DENY_PHRASES) {
+    if (lower.includes(phrase)) {
+      return phrase;
+    }
+  }
+  for (const word of ASSET_DENY_WORDS) {
+    const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(word)}([^\\p{L}\\p{N}]|$)`, 'iu');
+    if (pattern.test(value)) {
+      return word;
+    }
+  }
+  if (value.includes('©') || /\(c\)/i.test(value)) {
+    return '©';
+  }
+  const urlMatch = /\b(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(?:com|org|net|io|app|dev|co)\b/i.exec(
+    value,
+  );
+  if (urlMatch?.[0]) {
+    return urlMatch[0];
+  }
+  const priceMatch = /(?:[$€£¥]\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*[$€£¥])/.exec(value);
+  if (priceMatch?.[0]) {
+    return priceMatch[0].trim();
   }
   return undefined;
 }

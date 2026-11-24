@@ -60,7 +60,39 @@ const GUIDANCE: Record<string, Guidance> = {
   },
   'metadata.policy_wording': {
     owner: 'agent',
-    title: 'Remove ranking or price wording from captions',
+    title:
+      'Remove prohibited claims, prices, URLs, copyright symbols, platform names, or awards from captions',
+    steps: [
+      "Apple App Store Asset Best Practices and Play policy forbid specific pricing, discounts, website URLs, copyright symbols (©), unverifiable claims, other platform names (Google Play, Android), and Apple-designated recognitions (Editor's Choice, App of the Day, Game of the Day, Apple Design Award) inside asset copy.",
+      'Your agent rewrites the caption to focus on the core in-app benefit and re-runs render_screenshots.',
+    ],
+    tool: { name: 'render_screenshots' },
+  },
+  'asset.caption.no_emphasis': {
+    owner: 'agent',
+    title: 'Highlight one key word in the screenshot headline with *asterisks*',
+    steps: [
+      'Per Apple Asset Best Practices, overlay text should be an intentional short phrase that enhances the visual rather than describing a route.',
+      'Wrap exactly one key word in *asterisks* in a 2-5 word headline and re-run render_screenshots.',
+    ],
+    tool: { name: 'render_screenshots' },
+  },
+  'asset.caption.headline_length': {
+    owner: 'agent',
+    title: 'Keep the screenshot headline to 2-5 words so it stays legible in Search',
+    steps: [
+      'The first 1-3 screenshots appear at thumbnail size in App Store Search results; headlines outside 2-5 words lose legibility.',
+      'Rewrite the headline to 2-5 words with one *emphasized* word and re-run render_screenshots.',
+    ],
+    tool: { name: 'render_screenshots' },
+  },
+  'asset.caption.subhead_length': {
+    owner: 'agent',
+    title: 'Shorten the screenshot subhead to 7 words or fewer',
+    steps: [
+      'Keep supporting copy to one concrete line of at most 7 words that the screenshot visibly proves.',
+      'Shorten the subhead and re-run render_screenshots.',
+    ],
     tool: { name: 'render_screenshots' },
   },
   'asset.capture.missing': {

@@ -146,3 +146,13 @@ Then in the MCP client:
 3. `render_feature_graphic` with no locale/headline — same defaults
 
 Pass `captures` explicitly when you want a different subset or custom captions. The tool never deletes your files; it stores paths and hashes.
+
+## iOS App Store asset best practices
+
+Generation tools (`map_app_screens`, `generate_capture_flow`, `capture_screenshots`, `render_screenshots`, and `render_feature_graphic`) embed Apple's [App Store Asset Best Practices](https://developer.apple.com/app-store/asset-best-practices/) into their agent guidance and caption checks:
+
+1. **Focus on the core experience (App Review 2.3 Accurate Metadata).** Every screenshot must depict the real app or game in use and relate directly to its functionality so people know what to expect before downloading. Never spend an entire slide on general accolades or a bare call to action.
+2. **Keep assets evergreen and compliant.** Do not include specific pricing, discounts, website URLs, copyright symbols (`©`), unverifiable claims or awards, logos or references to other platforms or marketplaces (Google Play, Android), or Apple-designated recognitions (*Editor's Choice*, *App of the Day*, *Game of the Day*, *Apple Design Award*). `render_screenshots` and `preflight` flag these in captions as `metadata.policy_wording`.
+3. **Design with all customers in mind (4+ asset rating & localization).** Every asset displayed on the App Store must meet a **4+ age rating** — even if the app itself is rated higher — with no explicit, gory, profane, illegal-drug, self-harm, hate, or weapon-aimed-at-viewer imagery. Use inclusive imagery for a global audience and localize overlay text and captures for every language the app supports.
+4. **Win Search results and the product page.** Up to 10 screenshots are allowed per device class, and the first 1–3 appear directly in App Store Search results when no custom search result creative asset is supplied. State the obvious on the opening slides so the app's purpose is clear at a glance, lead with your strongest features, and sequence slides into a cohesive beginning–middle–end story of firsthand UI in use.
+5. **Intentional text, legibility, safe area, and cohesive system.** Use a short phrase (2–5 word headline with one `*emphasized*` word, plus a concrete subhead of at most 7 words) that enhances the visual rather than merely describing it. Keep the focal point inside the center safe area so nothing clips across device sizes (iPhone Dynamic Island, iPad 13", and upcoming iPhone Duo), and keep color palette, typography, iconography, and tone cohesive across the 1024×1024 App Store icon and all screenshots.

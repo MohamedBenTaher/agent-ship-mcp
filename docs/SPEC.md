@@ -144,6 +144,7 @@ v1 has no device frames. Each output is a background, a caption, and the UI capt
 - Caption below the lockup, in the resolved font family: a short headline in the bold weight and one supporting line in the medium weight, in the locale's language.
 - The capture below the caption, scaled to fit, never cropped in a way that hides the top or bottom of the UI. Contain, don't cover. It sits on a deck of two offset rounded cards tinted `color.primary` and `color.accent` at low opacity; depth without a blur pass.
 - Logo is small. On the Play feature graphic the logo must not dominate the frame. Google's preview-asset page says a feature graphic that repeats the app icon competes with the icon already shown beside it.
+- iOS asset generation follows Apple's [App Store Asset Best Practices](https://developer.apple.com/app-store/asset-best-practices/): real UI in use (Guideline 2.3 Accurate Metadata), 4+ age-rating appropriateness on all store-visible assets, first 1–3 slides sequenced for App Store Search results, focal point inside the center safe area, and no pricing, discounts, website URLs, copyright symbols (`©`), competing platform names, or Apple-designated recognitions (*Editor's Choice*, *App of the Day*, *Game of the Day*, *Apple Design Award*) in caption overlays.
 
 ### Slots
 
