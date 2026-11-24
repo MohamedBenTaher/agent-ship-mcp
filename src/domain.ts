@@ -134,7 +134,11 @@ export type Project = {
 export type AssetSlot =
   | 'apple.iphone'
   | 'apple.ipad'
+  /** App Store icon. It ships in the binary's asset catalog; the API does not upload it. */
+  | 'apple.icon'
   | 'play.phone'
+  | 'play.tablet7'
+  | 'play.tablet10'
   | 'play.feature_graphic'
   | 'play.icon';
 

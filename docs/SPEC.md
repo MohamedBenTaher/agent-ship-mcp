@@ -118,10 +118,12 @@ type DesignTokens = {
 
 Resolution order:
 
-1. `agentship.tokens.json` at the project root. These values win field by field.
-2. Static framework tokens. React Native: literal color objects in `tailwind.config.js` and theme files that are JSON or object literals. Flutter: `ThemeData` / `ColorScheme` constructors whose arguments are literals, plus `colors.xml`.
-3. Native assets: `colors.xml`, asset catalogs, `pubspec.yaml` flutter icons, Expo icon and splash color.
+1. `agentship.tokens.json` at the project root. These values win field by field. The font entry accepts `font.family` with either `font.path` or weighted `font.files`.
+2. Static framework tokens. React Native: literal color objects in `tailwind.config.js` and theme files that are JSON or object literals. Flutter: `ThemeData` / `ColorScheme` constructors whose arguments are literals, plus `colors.xml`. Font files: Flutter `pubspec.yaml` `fonts:` assets and the TTFs of installed `@expo-google-fonts/*` packages.
+3. Native assets: `colors.xml`, asset catalogs, `pubspec.yaml` flutter icons, Expo icon and splash color. Font files in project font directories (`assets/fonts` and the usual siblings).
 4. Inferred: dominant color of the app icon, plus a bundled OFL fallback font. `source` is `"inferred"`. Preflight raises a warning `design.tokens.inferred`. Submission is allowed. The packet records the inference so the user can see it.
+
+Font paths that are not font files are rejected; weights are inferred from file names when the source does not state them. Every resolved file is registered with the renderer and captions pick the nearest weight, so a bold headline uses the app's real bold face.
 
 A user-imported background (`backgroundOverride`, or a path passed to the render tool) replaces the generated background layer only. It does not replace the UI capture, the caption, or the logo. The override is hashed into the packet.
 
@@ -137,9 +139,10 @@ The studio composites store images. It does not launch simulators, emulators, or
 
 v1 has no device frames. Each output is a background, a caption, and the UI capture. Layout, one and only one in v1:
 
-- Background: token `color.background`, or the imported override, full bleed.
-- Caption at the top, in the resolved font: a short headline and one supporting line, in the locale's language.
-- The capture below the caption, scaled to fit, never cropped in a way that hides the top or bottom of the UI. Contain, don't cover.
+- Background: full bleed. Screenshots use a gradient from token `color.surface` to `color.background`; the Play feature graphic stays flat `color.background`. An imported override replaces the generated background in both.
+- Brand lockup at the top when a logo resolved: the logo beside the project display name in tracked caps, coloured `color.primary` when it carries against the surface and `color.text` when it does not.
+- Caption below the lockup, in the resolved font family: a short headline in the bold weight and one supporting line in the medium weight, in the locale's language.
+- The capture below the caption, scaled to fit, never cropped in a way that hides the top or bottom of the UI. Contain, don't cover. It sits on a deck of two offset rounded cards tinted `color.primary` and `color.accent` at low opacity; depth without a blur pass.
 - Logo is small. On the Play feature graphic the logo must not dominate the frame. Google's preview-asset page says a feature graphic that repeats the app icon competes with the icon already shown beside it.
 
 ### Slots
@@ -150,6 +153,9 @@ v1 has no device frames. Each output is a background, a caption, and the UI capt
 | App Store iPad screenshot | `supportsIpad === true` | Implementation choice `2064×2752`, one of the accepted 13-inch sizes. |
 | Play phone screenshot | Android is targeted | `1080×1920`. Publish minimum is 2. v1 aims for 4 when at least 4 captures exist, which matches Google's recommendation-eligibility guidance and is still a choice. |
 | Play feature graphic | Android is targeted | `1024×500`, 24-bit PNG, no alpha. This is the cover. |
+| Play 7-inch and 10-inch tablet screenshots | Android is targeted | `1200×1920` and `1600×2560`, inside the phone side and aspect limits. One of each per capture, uploaded as `sevenInchScreenshots` and `tenInchScreenshots`. |
+| Play icon | Android is targeted | `512×512` 32-bit PNG with alpha, generated from `playIcon` or the app icon. A source smaller than 512 is not upscaled; `asset.play_icon` stays a blocker. |
+| App Store icon | iOS is targeted and the app icon is at least 1024 | `1024×1024` opaque PNG for the AppIcon asset catalog. It ships in the build; the API does not upload it. |
 
 Apple has no feature-graphic slot. "Cover" in this product means the Play feature graphic plus the first App Store screenshot, rendered from the same tokens. The product does not invent a third Apple asset.
 

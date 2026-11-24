@@ -25,6 +25,8 @@ const UPLOAD = 'https://androidpublisher.googleapis.com/upload/androidpublisher/
 
 const IMAGE_TYPES = {
   'play.phone': 'phoneScreenshots',
+  'play.tablet7': 'sevenInchScreenshots',
+  'play.tablet10': 'tenInchScreenshots',
   'play.feature_graphic': 'featureGraphic',
   'play.icon': 'icon',
 } as const;
@@ -519,11 +521,14 @@ function dataSafetyUnfinished(manual: ManualStep[]): boolean {
 function imageTypeFor(slot: Asset['slot']): string | undefined {
   switch (slot) {
     case 'play.phone':
+    case 'play.tablet7':
+    case 'play.tablet10':
     case 'play.feature_graphic':
     case 'play.icon':
       return IMAGE_TYPES[slot];
     case 'apple.iphone':
     case 'apple.ipad':
+    case 'apple.icon':
       return undefined;
     default:
       return assertNever(slot, 'imageTypeFor');

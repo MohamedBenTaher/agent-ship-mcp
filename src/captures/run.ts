@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
@@ -118,6 +118,7 @@ export async function captureFromProject(project: Project): Promise<CaptureRun> 
   }
 
   const output = ensureScreensDir(project.root);
+  clearPreviousCaptures(output);
   const env = {
     ...process.env,
     AGENTSHIP_CAPTURE_OUT: output,
@@ -243,6 +244,15 @@ function captureId(file: string, index: number): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return base.length > 0 ? base : `capture-${index}`;
+}
+
+/** A capture command run owns the output directory: earlier captures must not join this set. */
+function clearPreviousCaptures(directory: string): void {
+  for (const entry of readdirSync(directory)) {
+    if (entry !== 'rendered') {
+      rmSync(path.join(directory, entry), { recursive: true, force: true });
+    }
+  }
 }
 
 function ensureScreensDir(root: string): string {

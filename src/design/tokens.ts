@@ -11,6 +11,15 @@ export const BUNDLED_FONT_FAMILY = 'Inter';
 
 const SKIP = new Set(['node_modules', 'build', '.dart_tool', 'Pods', '.gradle']);
 
+const FONT_EXTENSIONS = new Set(['.ttf', '.otf', '.woff', '.woff2']);
+const FONT_DIRECTORIES = [
+  'assets/fonts',
+  'assets/font',
+  'fonts',
+  'src/assets/fonts',
+  'resources/fonts',
+];
+
 export function bundledFontPath(): string {
   return require.resolve('@fontsource/inter/files/inter-latin-400-normal.woff');
 }
@@ -37,9 +46,11 @@ export function defaultTokens(): DesignTokens {
   };
 }
 
+type FontSpec = { weight?: number; path: string };
+
 type PartialTokens = {
   color?: Partial<DesignTokens['color']>;
-  font?: { family?: string; files?: Array<{ weight: number; path: string }> };
+  font?: { family?: string; path?: string; files?: FontSpec[] };
   logo?: { path: string };
   spacing?: number;
   radius?: number;
@@ -90,24 +101,37 @@ export async function extractDesign(
     source = 'inferred';
   }
 
-  const requestedFamily = override.font?.family ?? framework.font?.family ?? native.font?.family;
-  const fontFile = resolveFont(
-    project.root,
-    override.font?.files?.[0]?.path ?? framework.font?.files?.[0]?.path,
-  );
-  const font: DesignTokens['font'] = fontFile
-    ? {
-        family: requestedFamily ?? BUNDLED_FONT_FAMILY,
-        files: [{ weight: 400, path: fontFile, sha256: sha256(readFileSync(fontFile)) }],
-        bundledFallback: false,
-      }
-    : {
-        ...base.font,
-        substitution:
-          requestedFamily && requestedFamily !== BUNDLED_FONT_FAMILY
-            ? requestedFamily
-            : BUNDLED_FONT_FAMILY,
-      };
+  const overrideFiles = resolveFontSpecs(project.root, [
+    ...(override.font?.files ?? []),
+    ...(override.font?.path ? [{ path: override.font.path }] : []),
+  ]);
+  const discoveredFiles = resolveFontSpecs(project.root, [
+    ...(framework.font?.files ?? []),
+    ...(native.font?.files ?? []),
+  ]);
+  const fontFiles = overrideFiles.length > 0 ? overrideFiles : discoveredFiles;
+  const requestedFamily =
+    override.font?.family ??
+    framework.font?.family ??
+    native.font?.family ??
+    (fontFiles[0] ? inferFontFamily(fontFiles[0].path) : undefined);
+  for (const file of fontFiles) {
+    filesRead.push(path.relative(project.root, file.path));
+  }
+  const font: DesignTokens['font'] =
+    fontFiles.length > 0
+      ? {
+          family: requestedFamily ?? BUNDLED_FONT_FAMILY,
+          files: fontFiles.map((file) => ({ ...file, sha256: sha256(readFileSync(file.path)) })),
+          bundledFallback: false,
+        }
+      : {
+          ...base.font,
+          substitution:
+            requestedFamily && requestedFamily !== BUNDLED_FONT_FAMILY
+              ? requestedFamily
+              : BUNDLED_FONT_FAMILY,
+        };
 
   const background = backgroundPath ?? override.backgroundOverride?.path;
   const resolvedBackground = background ? resolveExisting(project.root, background) : undefined;
@@ -153,6 +177,7 @@ function extractNative(root: string, filesRead: string[]): StaticDesign {
   readAssetCatalogColors(root, tokens, filesRead);
   readExpoStatic(root, tokens, filesRead);
   readFlutterLauncher(root, tokens, filesRead);
+  readProjectFontDirectories(root, tokens, filesRead);
   const appIcon = findAppIcon(root);
   if (appIcon) {
     tokens.logoCandidates.push(appIcon);
@@ -168,6 +193,8 @@ function extractFramework(root: string, filesRead: string[]): StaticDesign {
   const tokens: StaticDesign = { color: {}, logoCandidates: [] };
   readTailwind(root, tokens, filesRead);
   readDartThemes(root, tokens, filesRead);
+  readFlutterFonts(root, tokens, filesRead);
+  readExpoGoogleFonts(root, tokens, filesRead);
   return tokens;
 }
 
@@ -336,6 +363,129 @@ function readDartThemes(root: string, tokens: StaticDesign, filesRead: string[])
   }
 }
 
+function readProjectFontDirectories(root: string, tokens: StaticDesign, filesRead: string[]): void {
+  const found: string[] = [];
+  for (const dir of FONT_DIRECTORIES) {
+    walkReal(path.join(root, dir), 3, (file) => {
+      if (isFontPath(file)) {
+        found.push(file);
+      }
+    });
+  }
+  if (found.length === 0) {
+    return;
+  }
+  filesRead.push(...found.map((file) => path.relative(root, file)));
+  tokens.font = {
+    family: inferFontFamily(found[0] ?? ''),
+    files: found.map((file) => ({ path: file })),
+  };
+}
+
+function readFlutterFonts(root: string, tokens: StaticDesign, filesRead: string[]): void {
+  const file = path.join(root, 'pubspec.yaml');
+  if (!isRealFile(file)) {
+    return;
+  }
+  const parsed: unknown = parseYaml(readFileSync(file, 'utf8'));
+  const flutter = asRecord(asRecord(parsed)?.flutter);
+  const families = flutter?.fonts;
+  if (!Array.isArray(families)) {
+    return;
+  }
+  for (const entry of families) {
+    const family = asRecord(entry);
+    const name = stringField(family?.family);
+    const entries = family?.fonts;
+    if (!name || !Array.isArray(entries)) {
+      continue;
+    }
+    const files: FontSpec[] = [];
+    for (const item of entries) {
+      const record = asRecord(item);
+      const asset = stringField(record?.asset);
+      if (!asset || !isFontPath(asset)) {
+        continue;
+      }
+      const weight = typeof record?.weight === 'number' ? record.weight : undefined;
+      files.push({ path: asset, ...(weight ? { weight } : {}) });
+    }
+    if (files.length > 0) {
+      filesRead.push('pubspec.yaml');
+      tokens.font = { family: name, files };
+    }
+  }
+}
+
+function readExpoGoogleFonts(root: string, tokens: StaticDesign, filesRead: string[]): void {
+  const file = path.join(root, 'package.json');
+  if (!isRealFile(file)) {
+    return;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return;
+  }
+  const record = asRecord(parsed);
+  const dependencies = {
+    ...(asRecord(record?.dependencies) ?? {}),
+    ...(asRecord(record?.devDependencies) ?? {}),
+  };
+  for (const name of Object.keys(dependencies)) {
+    const match = /^@expo-google-fonts\/(.+)$/.exec(name);
+    const slug = match?.[1];
+    if (!slug) {
+      continue;
+    }
+    const files = expoGoogleFontFiles(path.join(root, 'node_modules', ...name.split('/')));
+    if (files.length === 0) {
+      continue;
+    }
+    filesRead.push(`${name} font files`);
+    tokens.font = {
+      family: familyFromSlug(slug),
+      files: files.map((fontFile) => ({ path: fontFile })),
+    };
+    return;
+  }
+}
+
+function expoGoogleFontFiles(packageRoot: string): string[] {
+  if (!isRealDirectory(packageRoot)) {
+    return [];
+  }
+  const found: string[] = [];
+  for (const entry of readdirSync(packageRoot)) {
+    const dir = path.join(packageRoot, entry);
+    if (!isRealDirectory(dir) || /italic/i.test(entry)) {
+      continue;
+    }
+    for (const file of safeReaddir(dir)) {
+      if (isFontPath(file)) {
+        found.push(path.join(dir, file));
+      }
+    }
+  }
+  return found.sort();
+}
+
+function safeReaddir(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+function familyFromSlug(slug: string): string {
+  return slug
+    .split('-')
+    .map((word) => (word.length > 0 ? word[0]!.toUpperCase() + word.slice(1) : word))
+    .join(' ');
+}
+
 function findAppIcon(root: string): string | undefined {
   const found: string[] = [];
   walkReal(path.join(root, 'ios'), 6, (file) => {
@@ -453,11 +603,68 @@ function componentByte(value: unknown): number | undefined {
   return Math.round(parsed);
 }
 
-function resolveFont(root: string, requested: string | undefined): string | undefined {
-  if (!requested) {
-    return undefined;
+function resolveFontSpecs(
+  root: string,
+  specs: FontSpec[],
+): Array<{ weight: number; path: string }> {
+  const seen = new Set<number>();
+  const files: Array<{ weight: number; path: string }> = [];
+  for (const spec of specs) {
+    if (!spec.path || !isFontPath(spec.path)) {
+      continue;
+    }
+    const resolved = resolveExisting(root, spec.path);
+    if (!resolved) {
+      continue;
+    }
+    const weight = spec.weight ?? inferFontWeight(resolved);
+    if (seen.has(weight)) {
+      continue;
+    }
+    seen.add(weight);
+    files.push({ weight, path: resolved });
   }
-  return resolveExisting(root, requested);
+  return files.sort((left, right) => left.weight - right.weight);
+}
+
+function isFontPath(file: string): boolean {
+  return FONT_EXTENSIONS.has(path.extname(file).toLowerCase());
+}
+
+function inferFontWeight(file: string): number {
+  const base = path.basename(file);
+  const explicit = /(\d{3})/.exec(base);
+  const weight = explicit?.[1] ? Number(explicit[1]) : 0;
+  if (weight >= 100 && weight <= 900) {
+    return weight;
+  }
+  const lower = base.toLowerCase();
+  if (lower.includes('semibold') || lower.includes('demibold')) {
+    return 600;
+  }
+  if (lower.includes('medium')) {
+    return 500;
+  }
+  if (lower.includes('extrabold') || lower.includes('black') || lower.includes('bold')) {
+    return 700;
+  }
+  return 400;
+}
+
+function inferFontFamily(file: string): string {
+  const base = path.basename(file).replace(/\.(ttf|otf|woff2?)$/i, '');
+  const cleaned = base
+    .replace(/[_-]?\d{3}[a-z]*.*$/i, '')
+    .replace(
+      /[_-]?(thin|extralight|light|regular|medium|semibold|demibold|bold|extrabold|black|italic)$/i,
+      '',
+    );
+  const spaced = cleaned
+    .replace(/[_-]+/g, ' ')
+    .replace(/(?<=[a-z0-9])(?=[A-Z])/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return spaced.length > 0 ? spaced : BUNDLED_FONT_FAMILY;
 }
 
 function resolveExisting(root: string, requested: string): string | undefined {

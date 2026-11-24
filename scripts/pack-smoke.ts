@@ -14,6 +14,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EXPECTED_TOOLS = [
   'build_metadata',
   'capture_screenshots',
+  'configure_store_credentials',
   'detect_project',
   'explain_store_error',
   'export_launch_kit',

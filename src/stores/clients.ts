@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { type PacketManifest, type Store, sha256 } from '../domain.js';
+import { resolveAppleCredentials, resolveGoogleCredentials } from './credentials.js';
 import { fetchHttpClient } from './http.js';
 import { exchangePlayToken, signAppleJwt, signPlayAssertion } from './jwt.js';
 import { type DryRunRequest, dryRunRequests, playEditBody } from './payloads.js';
@@ -24,22 +25,21 @@ export type RawStatus = {
 export type AppleCreds = { keyId: string; issuerId: string; keyPath: string };
 export type PlayCreds = { serviceAccountPath: string };
 
+/** Environment first, then the stored credentials file from configure_store_credentials. */
 export function appleCredsFromEnv(): AppleCreds | undefined {
-  const keyId = process.env.AGENTSHIP_APPLE_KEY_ID;
-  const issuerId = process.env.AGENTSHIP_APPLE_ISSUER_ID;
-  const keyPath = process.env.AGENTSHIP_APPLE_KEY_PATH;
-  if (!keyId || !issuerId || !keyPath || !existsSync(keyPath)) {
+  const { creds } = resolveAppleCredentials();
+  if (!creds || !existsSync(creds.keyPath)) {
     return undefined;
   }
-  return { keyId, issuerId, keyPath };
+  return creds;
 }
 
 export function playCredsFromEnv(): PlayCreds | undefined {
-  const serviceAccountPath = process.env.AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH;
-  if (!serviceAccountPath || !existsSync(serviceAccountPath)) {
+  const { creds } = resolveGoogleCredentials();
+  if (!creds || !existsSync(creds.serviceAccountPath)) {
     return undefined;
   }
-  return { serviceAccountPath };
+  return creds;
 }
 
 export function planFor(

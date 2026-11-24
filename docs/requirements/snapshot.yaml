@@ -401,13 +401,20 @@ implementation_choices:
   apple_iphone_screenshot_px: [1206, 2622]
   apple_ipad_screenshot_px: [2064, 2752]
   play_phone_screenshot_px: [1080, 1920]
+  play_tablet7_screenshot_px: [1200, 1920]
+  play_tablet10_screenshot_px: [1600, 2560]
   play_phone_screenshot_count_target: 4
+  apple_app_store_icon_px: [1024, 1024]
   play_feature_graphic_format: png-24-no-alpha
   note: >
     These are render targets inside the verified accepted sets. Shipping a
     different accepted size is still compliant. Play's publish minimum is
     2 screenshots; 4 matches the recommendation-eligibility guideline and
-    is still a choice.
+    is still a choice. Tablet targets sit inside the phone_screenshots side
+    and aspect limits (320 to 3840 px, at most 2:1) and upload as
+    sevenInchScreenshots and tenInchScreenshots. The App Store icon is a
+    1024 px opaque PNG for the asset catalog; it is not uploaded through the
+    API and its spec stays unverified (see apple_marketing_icon).
 
 conflicts:
   apple_keywords_unit:

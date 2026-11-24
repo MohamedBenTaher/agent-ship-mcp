@@ -3,14 +3,14 @@ import * as z from 'zod/v4';
 import { type FlowProvider, generateCaptureFlow } from '../captures/flow.js';
 import { detectProject } from '../pipeline.js';
 import { resolveProjectRoot } from '../project/root.js';
+import { CAPTURE_STATE_GUIDANCE, TASTE_GUIDANCE } from '../render/guidance.js';
 import { toolResult } from './result.js';
 
 export function registerGenerateCaptureFlow(server: McpServer): void {
   server.registerTool(
     'generate_capture_flow',
     {
-      description:
-        'Write a capture flow (Maestro YAML, Flutter integration_test + driver, or Detox test) from a natural-language prompt describing the screens to capture. The generated file wires screenshots into the capture provider output directory and returns the exact command and the captures config to add to agentship.project.json. The client agent is expected to expand the prompt into concrete taps and keep one screenshot per screen.',
+      description: `Write a capture flow (Maestro YAML, Flutter integration_test + driver, or Detox test) from a natural-language prompt describing the screens to capture. The generated file wires screenshots into the capture provider output directory and returns the exact command and the captures config to add to agentship.project.json. The client agent is expected to expand the prompt into concrete taps and keep one screenshot per screen. ${TASTE_GUIDANCE} ${CAPTURE_STATE_GUIDANCE}`,
       inputSchema: z.object({
         prompt: z.string().optional(),
         provider: z.enum(['maestro', 'flutter', 'detox']),

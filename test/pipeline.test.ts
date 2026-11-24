@@ -226,7 +226,13 @@ describe('packet pipeline', () => {
     const cover = pair(snapshot.google_play.feature_graphic.px, 'feature');
     const expectedBySlot: Record<string, [number, number]> = {
       'apple.iphone': iphone,
+      'apple.icon': pair(snapshot.implementation_choices.apple_app_store_icon_px, 'app icon'),
       'play.phone': phone,
+      'play.tablet7': pair(snapshot.implementation_choices.play_tablet7_screenshot_px, 'tablet7'),
+      'play.tablet10': pair(
+        snapshot.implementation_choices.play_tablet10_screenshot_px,
+        'tablet10',
+      ),
       'play.icon': icon,
     };
     for (const asset of screenshots.assets) {
@@ -235,6 +241,16 @@ describe('packet pipeline', () => {
       if (asset.slot !== 'play.icon') {
         assert.equal(meta.hasAlpha, false);
       }
+    }
+    const slots = new Set(screenshots.assets.map((asset) => asset.slot));
+    for (const slot of [
+      'apple.iphone',
+      'play.phone',
+      'play.tablet7',
+      'play.tablet10',
+      'play.icon',
+    ]) {
+      assert.ok(slots.has(slot as never), `missing ${slot}`);
     }
     assert.ok(feature.asset);
     const featureMeta = await sharp(feature.asset.path).metadata();

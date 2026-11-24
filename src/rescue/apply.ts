@@ -240,7 +240,7 @@ function slotsFor(store: Store): Set<AssetSlot> {
   if (store === 'apple') {
     return new Set(['apple.iphone', 'apple.ipad']);
   }
-  return new Set(['play.phone', 'play.feature_graphic']);
+  return new Set(['play.phone', 'play.tablet7', 'play.tablet10', 'play.feature_graphic']);
 }
 
 async function rewriteAsset(asset: Asset): Promise<Asset> {
@@ -284,6 +284,12 @@ function slotSize(slot: AssetSlot): [number, number] | undefined {
       return pair(snapshot.implementation_choices.apple_ipad_screenshot_px, slot);
     case 'play.phone':
       return pair(snapshot.implementation_choices.play_phone_screenshot_px, slot);
+    case 'play.tablet7':
+      return pair(snapshot.implementation_choices.play_tablet7_screenshot_px, slot);
+    case 'play.tablet10':
+      return pair(snapshot.implementation_choices.play_tablet10_screenshot_px, slot);
+    case 'apple.icon':
+      return pair(snapshot.implementation_choices.apple_app_store_icon_px, slot);
     case 'play.feature_graphic':
       return pair(snapshot.google_play.feature_graphic.px, slot);
     case 'play.icon':

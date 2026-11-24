@@ -246,9 +246,11 @@ async function iconFindings(input: PreflightInput): Promise<Finding[]> {
   }
   const snapshot = loadSnapshot();
   const [width, height] = pair(snapshot.google_play.icon.px, 'play icon');
-  const icon = input.project.storeHints.playIcon
+  const rendered = input.assets?.find((asset) => asset.slot === 'play.icon');
+  const hinted = input.project.storeHints.playIcon
     ? path.resolve(input.project.root, input.project.storeHints.playIcon)
     : undefined;
+  const icon = rendered && existsSync(rendered.path) ? rendered.path : hinted;
   if (!icon || !existsSync(icon)) {
     return [
       finding({
@@ -256,8 +258,8 @@ async function iconFindings(input: PreflightInput): Promise<Finding[]> {
         severity: 'blocker',
         store: 'google',
         stage: 'preflight',
-        message: `Google Play requires a ${width}×${height} PNG icon.`,
-        fix: 'Set playIcon in agentship.project.json to a 32-bit PNG with alpha, at most 1024 KB.',
+        message: `Google Play requires a ${width}×${height} PNG icon. No icon at least that size was found to generate it from.`,
+        fix: `Set playIcon in agentship.project.json, or the app icon, to a square PNG of at least ${width}×${height}; render_screenshots then generates the 32-bit icon.`,
       }),
     ];
   }
@@ -420,6 +422,15 @@ function expectedSize(slot: Asset['slot']): [number, number] | undefined {
   }
   if (slot === 'play.phone') {
     return pair(snapshot.implementation_choices.play_phone_screenshot_px, slot);
+  }
+  if (slot === 'play.tablet7') {
+    return pair(snapshot.implementation_choices.play_tablet7_screenshot_px, slot);
+  }
+  if (slot === 'play.tablet10') {
+    return pair(snapshot.implementation_choices.play_tablet10_screenshot_px, slot);
+  }
+  if (slot === 'apple.icon') {
+    return pair(snapshot.implementation_choices.apple_app_store_icon_px, slot);
   }
   if (slot === 'play.feature_graphic') {
     return pair(snapshot.google_play.feature_graphic.px, slot);

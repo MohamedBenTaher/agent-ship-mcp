@@ -169,7 +169,31 @@ async function runProject(client: Client, fixture: string): Promise<Record<strin
       'play.phone': pair(snapshot.implementation_choices.play_phone_screenshot_px, 'phone'),
       'play.icon': pair(snapshot.google_play.icon.px, 'icon'),
       'play.feature_graphic': pair(snapshot.google_play.feature_graphic.px, 'feature'),
+      'play.tablet7': pair(snapshot.implementation_choices.play_tablet7_screenshot_px, 'tablet7'),
+      'play.tablet10': pair(
+        snapshot.implementation_choices.play_tablet10_screenshot_px,
+        'tablet10',
+      ),
+      'apple.ipad': pair(snapshot.implementation_choices.apple_ipad_screenshot_px, 'ipad'),
+      'apple.icon': pair(snapshot.implementation_choices.apple_app_store_icon_px, 'app icon'),
     };
+    const storeAccess = sealed.storeAccess as
+      | { ask?: string; guides?: Array<{ store: string; steps: string[] }> }
+      | undefined;
+    if (!storeAccess?.ask || (storeAccess.guides ?? []).length !== 2) {
+      throw new Error(`${fixture} seal_packet does not ask for the optional store API keys`);
+    }
+    if (!Array.isArray(sealed.actionPlan) || sealed.actionPlan.length === 0) {
+      throw new Error(`${fixture} seal_packet has no actionPlan`);
+    }
+    const slots = new Set(
+      ((screenshots.assets as Array<{ slot: string }>) ?? []).map((asset) => asset.slot),
+    );
+    for (const slot of ['apple.iphone', 'play.phone', 'play.tablet7', 'play.tablet10']) {
+      if (!slots.has(slot)) {
+        throw new Error(`${fixture} did not render ${slot}`);
+      }
+    }
     const rendered = [
       ...((screenshots.assets as Array<{ slot: string; path: string }>) ?? []),
       ...((feature.asset as { slot: string; path: string } | undefined)
@@ -367,6 +391,7 @@ async function main(): Promise<void> {
     const expectedTools = [
       'build_metadata',
       'capture_screenshots',
+      'configure_store_credentials',
       'detect_project',
       'explain_store_error',
       'export_launch_kit',
@@ -389,7 +414,17 @@ async function main(): Promise<void> {
       'verify',
     ];
     if (tools.join(',') !== expectedTools.join(',')) {
-      throw new Error(`expected 22 tools, found ${tools.length}: ${tools.join(', ')}`);
+      throw new Error(
+        `expected ${expectedTools.length} tools, found ${tools.length}: ${tools.join(', ')}`,
+      );
+    }
+    const instructions = client.getInstructions() ?? '';
+    if (!instructions.includes('configure_store_credentials')) {
+      throw new Error('server instructions do not tell the agent to ask for store API keys');
+    }
+    const access = await callTool(client, 'configure_store_credentials', {});
+    if (((access.guides as unknown[]) ?? []).length !== 2 || access.optional !== true) {
+      throw new Error('configure_store_credentials does not return both store guides');
     }
     const projects = [
       await runProject(client, 'react-native-basic'),

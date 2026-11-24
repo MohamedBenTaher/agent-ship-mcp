@@ -211,11 +211,12 @@ function defaultCaptions(project: Project, captures: CaptureInput[]): CaptionInp
   const fallbackSubhead = firstSentence(project.description ?? '');
   return captures.map((capture, index) => {
     const screen = map?.screens.find((item) => item.id === capture.id) ?? map?.screens[index];
+    const features = screen?.features ?? [];
     return {
       captureId: capture.id,
       locale: capture.locale,
-      headline: screen ? titleCase(screen.name) : project.identity.displayName,
-      subhead: screen && screen.features.length > 0 ? screen.features.join(' · ') : fallbackSubhead,
+      headline: features[0] ?? (screen ? titleCase(screen.name) : project.identity.displayName),
+      subhead: features.slice(1).join(' · ') || fallbackSubhead,
     };
   });
 }

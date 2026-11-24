@@ -3,6 +3,7 @@ import * as z from 'zod/v4';
 import type { Store } from '../domain.js';
 import { runRenderScreenshots } from '../pipeline.js';
 import { resolveProjectRoot } from '../project/root.js';
+import { CAPTION_GUIDANCE, TASTE_GUIDANCE } from '../render/guidance.js';
 import { toolResult } from './result.js';
 import { storeSchema } from './schemas.js';
 
@@ -10,8 +11,7 @@ export function registerRenderScreenshots(server: McpServer): void {
   server.registerTool(
     'render_screenshots',
     {
-      description:
-        'Render store screenshots at the snapshot pixel sizes from captures and design tokens. Captures and captions default to the last capture_screenshots run and the project identity.',
+      description: `Render store screenshots at the snapshot pixel sizes from captures and design tokens. Captures and captions default to the last capture_screenshots run and the screen map. Pass captions explicitly: defaults are placeholders. Capture order is slide order. ${TASTE_GUIDANCE} ${CAPTION_GUIDANCE}`,
       inputSchema: z.object({
         projectRoot: z.string().optional(),
         stores: z.array(storeSchema),
@@ -30,8 +30,10 @@ export function registerRenderScreenshots(server: McpServer): void {
             z.object({
               locale: z.string(),
               captureId: z.string(),
-              headline: z.string(),
-              subhead: z.string(),
+              headline: z
+                .string()
+                .describe('2-5 words. Wrap one key word in *asterisks* to highlight it.'),
+              subhead: z.string().describe('One concrete line, at most 7 words.'),
             }),
           )
           .optional(),

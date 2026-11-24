@@ -665,6 +665,12 @@ function playImageType(slot: Asset['slot']): string | undefined {
   if (slot === 'play.phone') {
     return 'phoneScreenshots';
   }
+  if (slot === 'play.tablet7') {
+    return 'sevenInchScreenshots';
+  }
+  if (slot === 'play.tablet10') {
+    return 'tenInchScreenshots';
+  }
   if (slot === 'play.feature_graphic') {
     return 'featureGraphic';
   }

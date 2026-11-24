@@ -210,7 +210,10 @@ function isScreenshot(slot: AssetSlot): boolean {
     case 'apple.iphone':
     case 'apple.ipad':
     case 'play.phone':
+    case 'play.tablet7':
+    case 'play.tablet10':
       return true;
+    case 'apple.icon':
     case 'play.feature_graphic':
     case 'play.icon':
       return false;

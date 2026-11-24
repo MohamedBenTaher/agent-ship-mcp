@@ -127,7 +127,10 @@ export type Snapshot = {
     apple_iphone_screenshot_px: [number, number];
     apple_ipad_screenshot_px: [number, number];
     play_phone_screenshot_px: [number, number];
+    play_tablet7_screenshot_px: [number, number];
+    play_tablet10_screenshot_px: [number, number];
     play_phone_screenshot_count_target: number;
+    apple_app_store_icon_px: [number, number];
   };
   conflicts: Record<string, { v1_rule?: string }>;
   unverified: Array<{ id: string; do_not?: string }>;

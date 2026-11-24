@@ -205,6 +205,49 @@ describe('screenshot studio', () => {
     assert.equal(meta.hasAlpha, false);
   });
 
+  it('warns when a caption has no highlighted word', async () => {
+    const root = await stageFixture('react-native-basic');
+    dirs.push(root);
+    const captures = await mkdtemp(path.join(tmpdir(), 'captures-taste-'));
+    dirs.push(captures);
+    await writeCapture(path.join(captures, 'one.png'), 400, 800);
+    await detectProject(root);
+    const bland = await runRenderScreenshots({
+      projectRoot: root,
+      stores: ['apple'],
+      captures: [{ id: 'list', path: path.join(captures, 'one.png'), locale: 'en-US' }],
+      captions: [
+        {
+          captureId: 'list',
+          locale: 'en-US',
+          headline: 'Roommates',
+          subhead: 'Household balances and settle',
+        },
+      ],
+    });
+    assert.equal(
+      bland.findings.some((item) => item.id === 'asset.caption.no_emphasis'),
+      true,
+    );
+    const voiced = await runRenderScreenshots({
+      projectRoot: root,
+      stores: ['apple'],
+      captures: [{ id: 'list', path: path.join(captures, 'one.png'), locale: 'en-US' }],
+      captions: [
+        {
+          captureId: 'list',
+          locale: 'en-US',
+          headline: 'Settle when *together*',
+          subhead: 'Confirm and you are square',
+        },
+      ],
+    });
+    assert.equal(
+      voiced.findings.some((item) => item.id === 'asset.caption.no_emphasis'),
+      false,
+    );
+  });
+
   it('runs caption headlines through the metadata denylist', async () => {
     const root = await stageFixture('react-native-basic');
     dirs.push(root);

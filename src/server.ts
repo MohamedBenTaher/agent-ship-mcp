@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerBuildMetadata } from './tools/build_metadata.js';
 import { registerCaptureScreenshots } from './tools/capture_screenshots.js';
+import { registerConfigureStoreCredentials } from './tools/configure_store_credentials.js';
 import { registerDetectProject } from './tools/detect_project.js';
 import { registerExplainStoreError } from './tools/explain_store_error.js';
 import { registerExportLaunchKit } from './tools/export_launch_kit.js';
@@ -27,7 +28,16 @@ const require = createRequire(import.meta.url);
 const VERSION = (require('../package.json') as { version: string }).version;
 
 export function createServer(): McpServer {
-  const server = new McpServer({ name: 'agentship', version: VERSION });
+  const server = new McpServer(
+    { name: 'agentship', version: VERSION },
+    {
+      instructions: [
+        'AgentShip prepares an app for App Store and Google Play submission.',
+        'Store API keys are optional but you must ask for them: when seal_packet or open_review returns storeAccess.ask, show the user the steps in storeAccess.guides for each store and ask whether they want to provide the keys. If they do, call configure_store_credentials. If they decline, continue with manual console steps.',
+        'After seal_packet, tell the user about every actionPlan item: say what was fixed automatically, run the tool calls listed under agent, and walk the user through the steps listed under you.',
+      ].join(' '),
+    },
+  );
   registerDetectProject(server);
   registerExtractDesign(server);
   registerPreflight(server);
@@ -50,5 +60,6 @@ export function createServer(): McpServer {
   registerExplainStoreError(server);
   registerRescue(server);
   registerExportLaunchKit(server);
+  registerConfigureStoreCredentials(server);
   return server;
 }

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
 import satori from 'satori';
@@ -15,17 +15,20 @@ import {
 } from '../domain.js';
 import { policyHits } from '../metadata/limits.js';
 import { loadSnapshot, pair } from '../snapshot.js';
-import { containedSize, featureGraphicBox, screenshotBox } from './layout.js';
+import { containedSize, featureGraphicBox } from './layout.js';
+import {
+  deviceRect,
+  type SatoriNode,
+  sceneFor,
+  storyGeometry,
+  storyTree,
+  stripEmphasis,
+} from './story.js';
 
 const MAX_CAPTURE_SCALE = 1.5;
 const PNG_PALETTE_LIMIT = 256;
 
 const fileBytes = new Map<string, Buffer>();
-
-type SatoriNode = {
-  type: string;
-  props: Record<string, unknown>;
-};
 
 export type CaptureInput = {
   id: string;
@@ -46,11 +49,7 @@ export async function renderScreenshots(input: {
   const findings: Finding[] = [];
   const assets: Asset[] = [];
   mkdirSync(input.outputDir, { recursive: true });
-  const iconPromise: Promise<{ asset?: Asset; findings: Finding[] }> = input.stores.includes(
-    'google',
-  )
-    ? inspectPlayIcon(input.project, input.outputDir)
-    : Promise.resolve({ findings: [] });
+  const iconPromise = renderStoreIcons(input.project, input.stores, input.outputDir);
   const slots: Array<{ slot: AssetSlot; size: [number, number] }> = [];
   if (input.stores.includes('apple') && input.project.platforms.includes('ios')) {
     slots.push({
@@ -65,12 +64,23 @@ export async function renderScreenshots(input: {
     }
   }
   if (input.stores.includes('google') && input.project.platforms.includes('android')) {
-    slots.push({
-      slot: 'play.phone',
-      size: pair(snapshot.implementation_choices.play_phone_screenshot_px, 'play phone'),
-    });
+    slots.push(
+      {
+        slot: 'play.phone',
+        size: pair(snapshot.implementation_choices.play_phone_screenshot_px, 'play phone'),
+      },
+      {
+        slot: 'play.tablet7',
+        size: pair(snapshot.implementation_choices.play_tablet7_screenshot_px, 'play tablet 7'),
+      },
+      {
+        slot: 'play.tablet10',
+        size: pair(snapshot.implementation_choices.play_tablet10_screenshot_px, 'play tablet 10'),
+      },
+    );
   }
   const pending: Array<Promise<{ asset: Asset; findings: Finding[] }>> = [];
+  let scene = 0;
   for (const capture of input.captures) {
     const captionLocale = capture.captionSharedFrom ?? capture.locale;
     const caption = input.captions.find(
@@ -91,12 +101,16 @@ export async function renderScreenshots(input: {
       continue;
     }
     findings.push(...captionPolicyFindings(caption.headline, caption.subhead));
+    findings.push(...captionTasteFindings(caption.headline, caption.subhead));
+    const captureScene = scene;
+    scene += 1;
     for (const slot of slots) {
       pending.push(
         renderSlot({
           project: input.project,
           capture,
           caption,
+          scene: captureScene,
           slot: slot.slot,
           size: slot.size,
           outputDir: input.outputDir,
@@ -104,7 +118,7 @@ export async function renderScreenshots(input: {
       );
     }
   }
-  const [rendered, icon] = await Promise.all([Promise.all(pending), iconPromise]);
+  const [rendered, icons] = await Promise.all([Promise.all(pending), iconPromise]);
   for (const item of rendered) {
     findings.push(...item.findings);
     assets.push(item.asset);
@@ -125,10 +139,7 @@ export async function renderScreenshots(input: {
       );
     }
   }
-  if (icon.asset) {
-    assets.push(icon.asset);
-  }
-  findings.push(...icon.findings);
+  assets.push(...icons);
   return { assets, findings };
 }
 
@@ -136,6 +147,7 @@ async function renderSlot(input: {
   project: Project;
   capture: CaptureInput;
   caption: CaptionInput;
+  scene: number;
   slot: AssetSlot;
   size: [number, number];
   outputDir: string;
@@ -143,6 +155,8 @@ async function renderSlot(input: {
   const rendered = await renderFramed({
     tokens: input.project.design,
     capturePath: input.capture.path,
+    scene: input.scene,
+    brandName: input.project.identity.displayName,
     headline: input.caption.headline,
     subhead: input.caption.subhead,
     width: input.size[0],
@@ -211,6 +225,8 @@ export async function renderFeatureGraphic(input: {
 async function renderFramed(input: {
   tokens: DesignTokens;
   capturePath?: string;
+  scene?: number;
+  brandName?: string;
   headline: string;
   subhead: string;
   width: number;
@@ -224,87 +240,21 @@ async function renderFramed(input: {
   hasAlpha: boolean;
   findings: Finding[];
 }> {
-  const findings: Finding[] = [];
-  const box = input.feature
-    ? featureGraphicBox(input.width, input.height)
-    : screenshotBox(input.width, input.height);
-  const font = input.tokens.font.files[0];
-  if (!font) {
+  if (input.tokens.font.files.length === 0) {
     throw new Error('Design tokens have no font file');
   }
-  const fontData = cachedFile(font.path);
-  let captureNode: SatoriNode | undefined;
-  if (input.capturePath) {
-    const meta = await sharp(input.capturePath).metadata();
-    const sourceWidth = meta.width ?? 1;
-    const sourceHeight = meta.height ?? 1;
-    const maxWidth = input.width - box.paddingX * 2;
-    const maxHeight = Math.round((input.height - box.paddingY * 2) * (input.feature ? 0.72 : 0.62));
-    const fitted = containedSize(sourceWidth, sourceHeight, maxWidth, maxHeight, MAX_CAPTURE_SCALE);
-    if (fitted.capped) {
-      findings.push(
-        finding({
-          id: 'asset.capture.upscale',
-          severity: 'warning',
-          store: 'project',
-          stage: 'assets',
-          message: `Capture would need more than ${MAX_CAPTURE_SCALE}× scaling. It was capped and letterboxed.`,
-          fix: 'Provide a capture closer to the store pixel size.',
-        }),
-      );
-    }
-    const png = await sharp(input.capturePath)
-      .resize(fitted.width, fitted.height, { fit: 'fill' })
-      .png()
-      .toBuffer();
-    captureNode = {
-      type: 'img',
-      props: {
-        src: `data:image/png;base64,${png.toString('base64')}`,
-        width: fitted.width,
-        height: fitted.height,
-        style: {
-          width: fitted.width,
-          height: fitted.height,
-          ...(input.feature
-            ? {}
-            : {
-                borderRadius: Math.round(input.width * 0.045),
-                border: '1px solid rgba(0, 0, 0, 0.08)',
-              }),
-        },
-      },
-    };
-  }
+  const weights = fontWeights(input.tokens);
+  const fonts = input.tokens.font.files.map((file) => ({
+    name: input.tokens.font.family,
+    data: cachedFile(file.path),
+    weight: file.weight as FontWeight,
+    style: 'normal' as const,
+  }));
   const tree = input.feature
-    ? frameTree({
-        tokens: input.tokens,
-        headline: input.headline,
-        subhead: input.subhead,
-        captureNode,
-        paddingX: box.paddingX,
-        paddingY: box.paddingY,
-      })
-    : heroTree({
-        tokens: input.tokens,
-        headline: input.headline,
-        subhead: input.subhead,
-        captureNode,
-        width: input.width,
-        height: input.height,
-      });
-  const svg = await satori(tree, {
-    width: input.width,
-    height: input.height,
-    fonts: [
-      {
-        name: input.tokens.font.family,
-        data: fontData,
-        weight: 400,
-        style: 'normal',
-      },
-    ],
-  });
+    ? await featureTree(input, weights)
+    : await screenshotTree(input, weights);
+  const svg = await satori(tree.node, { width: input.width, height: input.height, fonts });
+  const findings = tree.findings;
   const raster = new Resvg(svg, {
     fitTo: { mode: 'width', value: input.width },
     background: 'rgba(0, 0, 0, 0)',
@@ -313,9 +263,17 @@ async function renderFramed(input: {
     .resize(input.width, input.height, { fit: 'fill' })
     .png()
     .toBuffer();
-  const base = await backgroundLayer(input.tokens, input.width, input.height);
+  const base = await backgroundLayer(
+    input.tokens,
+    input.width,
+    input.height,
+    tree.background ?? input.tokens.color.background,
+  );
+  const layers = tree.shadow
+    ? [{ input: await shadowLayer(tree.shadow, input.width, input.height), blend: 'over' as const }]
+    : [];
   const { data, info } = await sharp(base)
-    .composite([{ input: foreground, blend: 'over' }])
+    .composite([...layers, { input: foreground, blend: 'over' }])
     .flatten({ background: input.tokens.color.background })
     .removeAlpha()
     .raw()
@@ -334,6 +292,140 @@ async function renderFramed(input: {
     hasAlpha: channels === 4,
     findings,
   };
+}
+
+type FontWeight = 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900;
+type Weights = { headline: number; body: number };
+type FramedInput = Parameters<typeof renderFramed>[0];
+type ShadowRect = ReturnType<typeof deviceRect> & { blur: number; offsetY: number };
+type FramedTree = {
+  node: SatoriNode;
+  findings: Finding[];
+  background?: string;
+  shadow?: ShadowRect;
+};
+
+async function shadowLayer(rect: ShadowRect, width: number, height: number): Promise<Buffer> {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect x="${rect.left}" y="${rect.top + rect.offsetY}" width="${rect.width}" height="${rect.height}" rx="${rect.radius}" fill="rgba(0,0,0,0.26)"/></svg>`;
+  return sharp(Buffer.from(svg)).blur(rect.blur).png().toBuffer();
+}
+
+function fontWeights(tokens: DesignTokens): Weights {
+  const available = tokens.font.files.map((file) => file.weight);
+  const closest = (target: number) =>
+    available.reduce((best, weight) =>
+      Math.abs(weight - target) < Math.abs(best - target) ? weight : best,
+    );
+  return { headline: closest(700), body: closest(500) };
+}
+
+async function screenshotTree(input: FramedInput, weights: Weights): Promise<FramedTree> {
+  const findings: Finding[] = [];
+  const scene = sceneFor(input.tokens, input.scene ?? 0);
+  let screenSrc: string | undefined;
+  let geometry = storyGeometry(input.width, input.height, 9, 19.5);
+  if (input.capturePath) {
+    const meta = await sharp(input.capturePath).metadata();
+    const sourceWidth = meta.width ?? 1;
+    const sourceHeight = meta.height ?? 1;
+    geometry = storyGeometry(input.width, input.height, sourceWidth, sourceHeight);
+    if (geometry.screenWidth / sourceWidth > MAX_CAPTURE_SCALE) {
+      findings.push(upscaleFinding());
+    }
+    const png = await sharp(input.capturePath)
+      .resize(geometry.screenWidth, geometry.screenHeight, { fit: 'fill' })
+      .png()
+      .toBuffer();
+    screenSrc = dataUri(png);
+  }
+  const showBrand = (input.scene ?? 0) === 0 && input.brandName;
+  const node = storyTree({
+    tokens: input.tokens,
+    scene,
+    geometry,
+    width: input.width,
+    height: input.height,
+    headline: input.headline,
+    subhead: input.subhead,
+    headlineWeight: weights.headline,
+    bodyWeight: weights.body,
+    ...(screenSrc ? { screenSrc } : {}),
+    ...(showBrand
+      ? {
+          brand: {
+            name: input.brandName ?? '',
+            ...(input.tokens.logo ? { logoSrc: dataUri(cachedFile(input.tokens.logo.path)) } : {}),
+          },
+        }
+      : {}),
+  });
+  return {
+    node,
+    findings,
+    ...(input.tokens.backgroundOverride ? {} : { background: scene.background }),
+    ...(screenSrc
+      ? {
+          shadow: {
+            ...deviceRect(input.width, geometry),
+            blur: Math.max(1, Math.round(geometry.unit * 0.05)),
+            offsetY: Math.round(geometry.unit * 0.045),
+          },
+        }
+      : {}),
+  };
+}
+
+async function featureTree(input: FramedInput, weights: Weights): Promise<FramedTree> {
+  const box = featureGraphicBox(input.width, input.height);
+  const findings: Finding[] = [];
+  let captureNode: SatoriNode | undefined;
+  if (input.capturePath) {
+    const meta = await sharp(input.capturePath).metadata();
+    const fitted = containedSize(
+      meta.width ?? 1,
+      meta.height ?? 1,
+      input.width - box.paddingX * 2,
+      Math.round((input.height - box.paddingY * 2) * 0.72),
+      MAX_CAPTURE_SCALE,
+    );
+    if (fitted.capped) {
+      findings.push(upscaleFinding());
+    }
+    const png = await sharp(input.capturePath)
+      .resize(fitted.width, fitted.height, { fit: 'fill' })
+      .png()
+      .toBuffer();
+    captureNode = {
+      type: 'img',
+      props: {
+        src: dataUri(png),
+        width: fitted.width,
+        height: fitted.height,
+        style: { width: fitted.width, height: fitted.height },
+      },
+    };
+  }
+  const node = frameTree({
+    tokens: input.tokens,
+    headline: input.headline,
+    subhead: input.subhead,
+    captureNode,
+    paddingX: box.paddingX,
+    paddingY: box.paddingY,
+    weights,
+  });
+  return { node, findings };
+}
+
+function upscaleFinding(): Finding {
+  return finding({
+    id: 'asset.capture.upscale',
+    severity: 'warning',
+    store: 'project',
+    stage: 'assets',
+    message: `Capture would need more than ${MAX_CAPTURE_SCALE}× scaling. It was capped and letterboxed.`,
+    fix: 'Provide a capture closer to the store pixel size.',
+  });
 }
 
 function cachedFile(file: string): Buffer {
@@ -409,6 +501,7 @@ function frameTree(input: {
   captureNode?: SatoriNode;
   paddingX: number;
   paddingY: number;
+  weights: Weights;
 }): SatoriNode {
   const children: SatoriNode[] = [
     {
@@ -426,10 +519,12 @@ function frameTree(input: {
               style: {
                 display: 'flex',
                 fontSize: 64,
+                fontWeight: input.weights.headline,
+                letterSpacing: -1.5,
                 color: input.tokens.color.text,
                 fontFamily: input.tokens.font.family,
               },
-              children: input.headline,
+              children: stripEmphasis(input.headline),
             },
           },
           {
@@ -438,10 +533,11 @@ function frameTree(input: {
               style: {
                 display: 'flex',
                 fontSize: 32,
+                fontWeight: input.weights.body,
                 color: input.tokens.color.secondary,
                 fontFamily: input.tokens.font.family,
               },
-              children: input.subhead,
+              children: stripEmphasis(input.subhead),
             },
           },
         ],
@@ -494,167 +590,52 @@ function frameTree(input: {
   };
 }
 
-function wrapText(value: string, maxChars: number, maxLines = 4): string[] {
-  const words = value.trim().split(/\s+/);
-  const lines: string[] = [];
-  let current = '';
-  for (const word of words) {
-    const candidate = current.length === 0 ? word : `${current} ${word}`;
-    if (candidate.length <= maxChars) {
-      current = candidate;
-    } else {
-      if (current.length > 0) {
-        lines.push(current);
-      }
-      current = word;
-    }
+function captionTasteFindings(headline: string, subhead: string): Finding[] {
+  const findings: Finding[] = [];
+  const headlineWords = stripEmphasis(headline).trim().split(/\s+/).filter(Boolean);
+  const emphasisCount = (headline.match(/\*[^*]+\*/g) ?? []).length;
+  if (emphasisCount !== 1) {
+    findings.push(
+      finding({
+        id: 'asset.caption.no_emphasis',
+        severity: 'warning',
+        store: 'both',
+        stage: 'assets',
+        field: 'headline',
+        message:
+          'Headline should wrap exactly one key word in *asterisks* so the renderer can highlight it.',
+        fix: 'Rewrite as a 2-5 word benefit with one *emphasized* word.',
+      }),
+    );
   }
-  if (current.length > 0) {
-    lines.push(current);
+  if (headlineWords.length < 2 || headlineWords.length > 5) {
+    findings.push(
+      finding({
+        id: 'asset.caption.headline_length',
+        severity: 'warning',
+        store: 'both',
+        stage: 'assets',
+        field: 'headline',
+        message: `Headline is ${headlineWords.length} words. Store captions read as a 2-5 word benefit.`,
+        fix: 'Shorten or expand the headline to 2-5 words.',
+      }),
+    );
   }
-  return lines.slice(0, maxLines);
-}
-
-function heroTree(input: {
-  tokens: DesignTokens;
-  headline: string;
-  subhead: string;
-  captureNode?: SatoriNode;
-  width: number;
-  height: number;
-}): SatoriNode {
-  const paddingX = Math.round(input.width * 0.075);
-  const paddingY = Math.round(input.height * 0.045);
-  const headlineSize = Math.max(24, Math.round(input.width * 0.066));
-  const subheadSize = Math.max(16, Math.round(input.width * 0.032));
-  const gap = Math.round(input.height * 0.018);
-  const lineWidth = input.width - paddingX * 2;
-  const headlineChars = Math.max(8, Math.floor(lineWidth / (headlineSize * 0.52)));
-  const subheadChars = Math.max(8, Math.floor(lineWidth / (subheadSize * 0.5)));
-  const headlineLines = wrapText(input.headline, headlineChars, 3);
-  const subheadLines = wrapText(input.subhead, subheadChars, 3);
-  const text: SatoriNode[] = [
-    {
-      type: 'div',
-      props: {
-        style: {
-          display: 'flex',
-          width: '100%',
-          flexDirection: 'column',
-          fontSize: headlineSize,
-          lineHeight: 1.08,
-          letterSpacing: -0.5,
-          color: input.tokens.color.text,
-          fontFamily: input.tokens.font.family,
-        },
-        children: headlineLines.map((line) => ({
-          type: 'div',
-          props: { style: { display: 'flex' }, children: line },
-        })),
-      },
-    },
-  ];
-  if (input.subhead) {
-    text.push({
-      type: 'div',
-      props: {
-        style: {
-          display: 'flex',
-          width: '100%',
-          flexDirection: 'column',
-          fontSize: subheadSize,
-          lineHeight: 1.3,
-          color: input.tokens.color.secondary,
-          fontFamily: input.tokens.font.family,
-        },
-        children: subheadLines.map((line) => ({
-          type: 'div',
-          props: { style: { display: 'flex' }, children: line },
-        })),
-      },
-    });
+  const subheadWords = stripEmphasis(subhead).trim().split(/\s+/).filter(Boolean);
+  if (subheadWords.length > 7) {
+    findings.push(
+      finding({
+        id: 'asset.caption.subhead_length',
+        severity: 'warning',
+        store: 'both',
+        stage: 'assets',
+        field: 'subhead',
+        message: `Subhead is ${subheadWords.length} words. Keep it to at most 7 words the screenshot proves.`,
+        fix: 'Cut the subhead to one concrete line of 7 words or fewer.',
+      }),
+    );
   }
-  const children: SatoriNode[] = [
-    {
-      type: 'div',
-      props: {
-        style: {
-          display: 'flex',
-          position: 'absolute',
-          top: -Math.round(input.width * 0.16),
-          right: -Math.round(input.width * 0.12),
-          width: Math.round(input.width * 0.55),
-          height: Math.round(input.width * 0.55),
-          borderRadius: '50%',
-          backgroundColor: input.tokens.color.accent,
-          opacity: 0.12,
-        },
-        children: [],
-      },
-    },
-    {
-      type: 'div',
-      props: { style: { display: 'flex', flexDirection: 'column', gap }, children: text },
-    },
-  ];
-  if (input.captureNode) {
-    children.push({
-      type: 'div',
-      props: {
-        style: {
-          display: 'flex',
-          flexGrow: 1,
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginTop: Math.round(gap * 1.5),
-        },
-        children: [input.captureNode],
-      },
-    });
-  }
-  if (input.tokens.logo) {
-    children.push({
-      type: 'div',
-      props: {
-        style: {
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginTop: Math.round(input.height * 0.02),
-        },
-        children: [
-          {
-            type: 'img',
-            props: {
-              src: dataUri(cachedFile(input.tokens.logo.path)),
-              width: 72,
-              height: 72,
-              style: { width: 72, height: 72, borderRadius: 16 },
-            },
-          },
-        ],
-      },
-    });
-  }
-  return {
-    type: 'div',
-    props: {
-      style: {
-        width: '100%',
-        height: '100%',
-        display: 'flex',
-        position: 'relative',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        backgroundImage: `linear-gradient(180deg, ${input.tokens.color.surface} 0%, ${input.tokens.color.background} 100%)`,
-        paddingTop: paddingY,
-        paddingBottom: paddingY,
-        paddingLeft: paddingX,
-        paddingRight: paddingX,
-      },
-      children,
-    },
-  };
+  return findings;
 }
 
 function captionPolicyFindings(headline: string, subhead: string): Finding[] {
@@ -664,7 +645,7 @@ function captionPolicyFindings(headline: string, subhead: string): Finding[] {
     ['subhead', subhead],
   ] as const;
   for (const [field, value] of fields) {
-    const hit = policyHits(value);
+    const hit = policyHits(stripEmphasis(value));
     if (!hit) {
       continue;
     }
@@ -687,6 +668,7 @@ async function backgroundLayer(
   tokens: DesignTokens,
   width: number,
   height: number,
+  color: string,
 ): Promise<Buffer> {
   if (tokens.backgroundOverride) {
     return sharp(tokens.backgroundOverride.path)
@@ -701,7 +683,7 @@ async function backgroundLayer(
       width,
       height,
       channels: 3,
-      background: tokens.color.background,
+      background: color,
     },
   })
     .png()
@@ -729,44 +711,105 @@ function sniffImageMime(bytes: Buffer): string {
   return 'image/png';
 }
 
-async function inspectPlayIcon(
+/**
+ * Store icons for both platforms, generated from the hinted Play icon or the app logo.
+ * A source smaller than the target is never upscaled: the blocker stays so the user
+ * is told, rather than shipping a blurry icon.
+ */
+async function renderStoreIcons(
   project: Project,
+  stores: Store[],
   outputDir: string,
-): Promise<{ asset?: Asset; findings: Finding[] }> {
+): Promise<Asset[]> {
   const snapshot = loadSnapshot();
-  const [width, height] = pair(snapshot.google_play.icon.px, 'play icon');
-  const source = project.storeHints.playIcon
-    ? path.resolve(project.root, project.storeHints.playIcon)
-    : undefined;
-  if (!source) {
-    return { findings: [] };
+  const assets: Asset[] = [];
+  const locale = project.locales[0] ?? 'en-US';
+  const logo = project.design.logo?.path;
+  if (stores.includes('google') && project.platforms.includes('android')) {
+    const [width, height] = pair(snapshot.google_play.icon.px, 'play icon');
+    const hinted = project.storeHints.playIcon
+      ? path.resolve(project.root, project.storeHints.playIcon)
+      : undefined;
+    const source = hinted && existsSync(hinted) ? hinted : logo;
+    const icon = source
+      ? await normalizeIcon({
+          source,
+          slot: 'play.icon',
+          locale,
+          width,
+          height,
+          alpha: true,
+          background: project.design.color.background,
+          destination: path.join(outputDir, 'play-icon.png'),
+        })
+      : undefined;
+    if (icon?.asset) {
+      assets.push(icon.asset);
+    }
   }
-  const meta = await sharp(source).metadata();
-  const destination = path.join(outputDir, 'play-icon.png');
-  writeFileSync(destination, readFileSync(source));
-  const asset: Asset = {
-    slot: 'play.icon',
-    locale: project.locales[0] ?? 'en-US',
-    path: destination,
-    sha256: sha256(readFileSync(destination)),
-    width: meta.width ?? 0,
-    height: meta.height ?? 0,
-    format: 'png',
-    hasAlpha: Boolean(meta.hasAlpha),
-    captureIds: [],
-  };
-  const findings: Finding[] = [];
-  if (asset.width !== width || asset.height !== height || !asset.hasAlpha) {
-    findings.push(
-      finding({
-        id: 'asset.play_icon',
-        severity: 'blocker',
-        store: 'google',
-        stage: 'assets',
-        message: `Play icon is ${asset.width}×${asset.height}, alpha=${asset.hasAlpha}. Required ${width}×${height} with alpha.`,
-        fix: 'Replace playIcon with a 512×512 32-bit PNG.',
-      }),
+  if (stores.includes('apple') && project.platforms.includes('ios') && logo) {
+    const [width, height] = pair(
+      snapshot.implementation_choices.apple_app_store_icon_px,
+      'app store icon',
     );
+    const icon = await normalizeIcon({
+      source: logo,
+      slot: 'apple.icon',
+      locale,
+      width,
+      height,
+      alpha: false,
+      background: project.design.color.background,
+      destination: path.join(outputDir, 'app-store-icon.png'),
+    });
+    if (icon.asset) {
+      assets.push(icon.asset);
+    }
   }
-  return { asset, findings };
+  return assets;
+}
+
+async function normalizeIcon(input: {
+  source: string;
+  slot: AssetSlot;
+  locale: string;
+  width: number;
+  height: number;
+  alpha: boolean;
+  background: string;
+  destination: string;
+}): Promise<{ asset?: Asset; sourceWidth: number; sourceHeight: number }> {
+  const meta = await sharp(input.source).metadata();
+  const sourceWidth = meta.width ?? 0;
+  const sourceHeight = meta.height ?? 0;
+  if (Math.min(sourceWidth, sourceHeight) < Math.min(input.width, input.height)) {
+    return { sourceWidth, sourceHeight };
+  }
+  const resized = sharp(input.source).resize(input.width, input.height, {
+    fit: 'contain',
+    background: input.alpha ? { r: 0, g: 0, b: 0, alpha: 0 } : input.background,
+  });
+  const bytes = input.alpha
+    ? await resized.ensureAlpha().png({ compressionLevel: 9 }).toBuffer()
+    : await resized
+        .flatten({ background: input.background })
+        .removeAlpha()
+        .png({ compressionLevel: 9 })
+        .toBuffer();
+  writeFileSync(input.destination, bytes);
+  return {
+    sourceWidth,
+    sourceHeight,
+    asset: {
+      slot: input.slot,
+      locale: input.locale,
+      path: input.destination,
+      sha256: sha256(bytes),
+      width: input.width,
+      height: input.height,
+      format: 'png',
+      hasAlpha: input.alpha,
+      captureIds: [],
+    },
+  };
 }

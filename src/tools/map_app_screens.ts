@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { detectProject } from '../pipeline.js';
 import { resolveProjectRoot } from '../project/root.js';
+import { SCREEN_STORY_GUIDANCE, TASTE_GUIDANCE } from '../render/guidance.js';
 import { type AppScreen, buildScreenMap, writeScreenMap } from '../screens/map.js';
 import { toolResult } from './result.js';
 
@@ -9,8 +10,7 @@ export function registerMapAppScreens(server: McpServer): void {
   server.registerTool(
     'map_app_screens',
     {
-      description:
-        'Create the app screen map before capturing screenshots. Writes agentship/app-screen-map.json and .md in the app repo: one row per screen with its features, route, and screenshot file. Provide structured screens, or a prompt describing the main screens and the tool drafts the map. generate_capture_flow reads this map automatically and takes one screenshot per screen.',
+      description: `Create the app screen map before capturing screenshots. Writes agentship/app-screen-map.json and .md in the app repo: one row per screen with its features, route, and screenshot file. Provide structured screens, or a prompt describing the main screens and the tool drafts the map. generate_capture_flow reads this map automatically and takes one screenshot per screen. ${TASTE_GUIDANCE} ${SCREEN_STORY_GUIDANCE}`,
       inputSchema: z.object({
         projectRoot: z.string().optional(),
         prompt: z
