@@ -165,3 +165,20 @@ For iOS targets, `render_screenshots` also generates the two Creative Assets tha
 - `apple.search_results`: **3840×2560**, 3:2, PNG (Apple accepts 1920×1280 to 3840×2560). The safe area is **2168×1030** at `(836, 765)`.
 
 Both reuse the first authored caption and first UI capture per locale. The brand lockup, benefit headline, `*highlighted*` word, subhead, and device are all placed **inside the safe area**; decorative background art may extend into the auxiliary area. Apple's [Creative Assets specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/creative-assets-specifications) are recorded in `docs/requirements/snapshot.yaml`. Use the product page preview in App Store Connect to confirm the result before submitting.
+
+### Category-informed art direction
+
+The creative renderer infers the app category from the project name/description and applies a category style preset rather than one generic orange field:
+
+| Category | Art direction |
+| --- | --- |
+| Finance | Deep brand gradient, ledger rules and a receipt card behind the device |
+| Travel | Airy gradient with a route motif and no extra card |
+| Productivity | Paper-toned field with stacked cards |
+| Health | Dark energetic field with a pulse motif |
+| Food | Warm gradient with a steam motif and a device card |
+| Education | Soft learning field with a grid motif |
+| Games | Rich gradient with a spark motif |
+| Utility | Neutral surface-to-background field with an accent arc |
+
+Every preset keeps the real UI capture, one short `*highlighted*` benefit line, and all critical artwork inside Apple's safe area.

@@ -15,6 +15,7 @@ import {
 } from '../domain.js';
 import { assetPolicyHits } from '../metadata/limits.js';
 import { loadSnapshot, pair } from '../snapshot.js';
+import { appCategory } from './category.js';
 import { creativeTree } from './creative.js';
 import { containedSize, featureGraphicBox } from './layout.js';
 import {
@@ -224,6 +225,7 @@ async function renderAppleCreativeAssets(
     for (const placement of placements) {
       const tree = creativeTree({
         tokens: project.design,
+        category: appCategory(`${project.identity.displayName} ${project.description ?? ''}`),
         sceneIndex: 0,
         width: placement.size[0],
         height: placement.size[1],
@@ -940,7 +942,9 @@ async function normalizeIcon(input: {
     return { sourceWidth, sourceHeight };
   }
   const resized = sharp(input.source).resize(input.width, input.height, {
-    fit: 'contain',
+    // Opaque store icons must fill the canvas (Apple masks the corners itself).
+    // Transparent Play icons keep their own rounded silhouette on transparency.
+    fit: input.alpha ? 'contain' : 'cover',
     background: input.alpha ? { r: 0, g: 0, b: 0, alpha: 0 } : input.background,
   });
   const bytes = input.alpha

@@ -1,5 +1,6 @@
 import type { DesignTokens } from '../domain.js';
-import { type SatoriNode, sceneFor, stripEmphasis } from './story.js';
+import { type AppCategory, categoryStyle } from './category.js';
+import { contrast, type SatoriNode, sceneFor, stripEmphasis } from './story.js';
 
 type Segment = { text: string; emphasis: boolean };
 
@@ -7,6 +8,7 @@ export type CreativeWeights = { headline: number; body: number };
 
 export type CreativeInput = {
   tokens: DesignTokens;
+  category?: AppCategory;
   sceneIndex: number;
   width: number;
   height: number;
@@ -24,21 +26,24 @@ export type CreativeInput = {
 /**
  * Apple Creative Assets composition. Every critical element — brand, benefit
  * text and the device showing real UI — is placed inside the template's safe
- * area so it survives cropping across devices and orientations.
+ * area so it survives cropping across devices and orientations. Category style
+ * presets control the background field and supporting motif.
  */
 export function creativeTree(input: CreativeInput): SatoriNode {
   const scene = sceneFor(input.tokens, input.sceneIndex);
+  const style = categoryStyle(input.category ?? 'utility', input.tokens);
   const { safe } = input;
-  const brandSize = Math.round(safe.height * 0.072);
-  const headlineSize = Math.round(safe.height * 0.17);
+  const brandSize = Math.round(safe.height * 0.075);
+  const headlineSize = Math.round(safe.height * 0.185);
   const subheadSize = Math.round(safe.height * 0.072);
-  const gap = Math.round(safe.width * 0.045);
+  const gap = Math.round(safe.width * 0.05);
+  const ink = contrast(scene.text, style.to) >= 4.5 ? scene.text : onDark(style.to);
 
-  const deviceHeight = Math.round(safe.height * 0.9);
+  const deviceHeight = Math.round(safe.height * 0.95);
   const sourceW = input.screenWidth ?? 9;
   const sourceH = input.screenHeight ?? 19.5;
   let deviceWidth = Math.round((deviceHeight * sourceW) / sourceH);
-  const maxDeviceWidth = Math.round(safe.width * 0.42);
+  const maxDeviceWidth = Math.round(safe.width * 0.44);
   if (deviceWidth > maxDeviceWidth) {
     deviceWidth = maxDeviceWidth;
   }
@@ -49,7 +54,7 @@ export function creativeTree(input: CreativeInput): SatoriNode {
   if (input.brandName) {
     const brand: SatoriNode[] = [];
     if (input.logoSrc) {
-      const logoSize = Math.round(brandSize * 1.45);
+      const logoSize = Math.round(brandSize * 1.5);
       brand.push({
         type: 'img',
         props: {
@@ -71,9 +76,10 @@ export function creativeTree(input: CreativeInput): SatoriNode {
           display: 'flex',
           fontSize: brandSize,
           fontWeight: input.weights.body,
-          letterSpacing: Math.round(brandSize * 0.12),
+          letterSpacing: Math.round(brandSize * 0.14),
           textTransform: 'uppercase',
-          color: scene.text,
+          color: ink,
+          opacity: 0.82,
           fontFamily: input.tokens.font.family,
         },
         children: input.brandName,
@@ -86,12 +92,27 @@ export function creativeTree(input: CreativeInput): SatoriNode {
           display: 'flex',
           alignItems: 'center',
           gap: Math.round(brandSize * 0.65),
-          marginBottom: Math.round(brandSize * 0.7),
+          marginBottom: Math.round(brandSize * 0.55),
         },
         children: brand,
       },
     });
   }
+
+  copyChildren.push({
+    type: 'div',
+    props: {
+      style: {
+        display: 'flex',
+        width: Math.round(headlineSize * 0.65),
+        height: Math.max(6, Math.round(headlineSize * 0.08)),
+        borderRadius: 999,
+        backgroundColor: scene.highlight,
+        marginBottom: Math.round(headlineSize * 0.22),
+      },
+      children: [],
+    },
+  });
 
   const words = parseEmphasis(input.headline).flatMap((segment) =>
     segment.text
@@ -113,7 +134,7 @@ export function creativeTree(input: CreativeInput): SatoriNode {
         fontSize: headlineSize,
         lineHeight: 1.02,
         letterSpacing: -Math.round(headlineSize * 0.025),
-        color: scene.text,
+        color: ink,
       },
       children: words.map((word) => ({
         type: 'div',
@@ -145,8 +166,8 @@ export function creativeTree(input: CreativeInput): SatoriNode {
           fontWeight: input.weights.body,
           fontSize: subheadSize,
           lineHeight: 1.3,
-          color: scene.text,
-          opacity: 0.8,
+          color: ink,
+          opacity: 0.82,
         },
         children: stripEmphasis(input.subhead),
       },
@@ -168,12 +189,32 @@ export function creativeTree(input: CreativeInput): SatoriNode {
     },
   ];
   if (input.screenSrc) {
-    const bezel = Math.max(6, Math.round(deviceWidth * 0.03));
+    const bezel = Math.max(6, Math.round(deviceWidth * 0.028));
     const outerRadius = Math.round(deviceWidth * 0.14);
-    safeChildren.push({
+    const deviceChildren: SatoriNode[] = [];
+    if (style.deviceCard) {
+      deviceChildren.push({
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            left: -Math.round(deviceWidth * 0.07),
+            top: Math.round(deviceHeight * 0.035),
+            width: deviceWidth,
+            height: deviceHeight,
+            borderRadius: outerRadius,
+            backgroundColor: scene.highlight,
+            opacity: 0.55,
+          },
+          children: [],
+        },
+      });
+    }
+    deviceChildren.push({
       type: 'div',
       props: {
         style: {
+          position: 'relative',
           display: 'flex',
           padding: bezel,
           borderRadius: outerRadius,
@@ -197,26 +238,17 @@ export function creativeTree(input: CreativeInput): SatoriNode {
         ],
       },
     });
+    safeChildren.push({
+      type: 'div',
+      props: {
+        style: { display: 'flex', position: 'relative' },
+        children: deviceChildren,
+      },
+    });
   }
 
   const children: SatoriNode[] = [
-    {
-      type: 'div',
-      props: {
-        style: {
-          display: 'flex',
-          position: 'absolute',
-          top: -Math.round(input.width * 0.2),
-          right: -Math.round(input.width * 0.1),
-          width: Math.round(input.width * 0.55),
-          height: Math.round(input.width * 0.55),
-          borderRadius: '50%',
-          backgroundColor: input.tokens.color.accent,
-          opacity: 0.18,
-        },
-        children: [],
-      },
-    },
+    motifNode(style.motif, input, scene.highlight),
     {
       type: 'div',
       props: {
@@ -245,11 +277,178 @@ export function creativeTree(input: CreativeInput): SatoriNode {
         position: 'relative',
         overflow: 'hidden',
         fontFamily: input.tokens.font.family,
-        backgroundColor: scene.background,
+        backgroundImage: `linear-gradient(135deg, ${style.from} 0%, ${style.to} 100%)`,
       },
       children,
     },
   };
+}
+
+function onDark(background: string): string {
+  return contrast('#FFFFFF', background) >= contrast('#111111', background) ? '#FFFFFF' : '#111111';
+}
+
+/** Category motif in the auxiliary area. The safe area stays uncluttered. */
+function motifNode(
+  motif: string,
+  input: {
+    width: number;
+    height: number;
+    safe: { x: number; y: number; width: number; height: number };
+  },
+  accent: string,
+): SatoriNode {
+  const { width, height, safe } = input;
+  const children: SatoriNode[] = [];
+  const circle = (left: number, top: number, size: number, opacity: number): SatoriNode => ({
+    type: 'div',
+    props: {
+      style: {
+        position: 'absolute',
+        left,
+        top,
+        width: size,
+        height: size,
+        borderRadius: '50%',
+        backgroundColor: accent,
+        opacity,
+      },
+      children: [],
+    },
+  });
+  const line = (
+    left: number,
+    top: number,
+    lineWidth: number,
+    lineHeight: number,
+    opacity: number,
+  ): SatoriNode => ({
+    type: 'div',
+    props: {
+      style: {
+        position: 'absolute',
+        left,
+        top,
+        width: lineWidth,
+        height: lineHeight,
+        borderRadius: lineHeight,
+        backgroundColor: accent,
+        opacity,
+      },
+      children: [],
+    },
+  });
+  switch (motif) {
+    case 'ledger':
+      for (let i = 0; i < 4; i += 1) {
+        children.push(
+          line(
+            Math.round(width * 0.05),
+            Math.round(height * 0.82 + i * (height * 0.035)),
+            Math.round(width * (0.22 - i * 0.03)),
+            Math.max(4, Math.round(height * 0.006)),
+            0.18 - i * 0.025,
+          ),
+        );
+      }
+      break;
+    case 'route':
+      children.push(
+        circle(Math.round(width * 0.06), Math.round(height * 0.12), Math.round(height * 0.03), 0.6),
+        circle(Math.round(width * 0.12), Math.round(height * 0.2), Math.round(height * 0.016), 0.5),
+        circle(Math.round(width * 0.2), Math.round(height * 0.16), Math.round(height * 0.016), 0.4),
+        circle(Math.round(width * 0.26), Math.round(height * 0.24), Math.round(height * 0.03), 0.6),
+      );
+      break;
+    case 'cards':
+      children.push(
+        line(
+          Math.round(width * 0.05),
+          Math.round(height * 0.78),
+          Math.round(width * 0.16),
+          Math.round(height * 0.11),
+          0.16,
+        ),
+        line(
+          Math.round(width * 0.07),
+          Math.round(height * 0.72),
+          Math.round(width * 0.16),
+          Math.round(height * 0.11),
+          0.22,
+        ),
+      );
+      break;
+    case 'pulse': {
+      const points = [0.08, 0.1, 0.12, 0.09, 0.14, 0.11, 0.16, 0.1, 0.18, 0.13, 0.2, 0.16];
+      for (let i = 0; i < points.length - 1; i += 1) {
+        children.push(
+          line(
+            Math.round(width * points[i]!),
+            Math.round(height * (0.84 + (i % 2 === 0 ? -0.03 : 0.03))),
+            Math.round(width * 0.012),
+            Math.max(4, Math.round(height * 0.006)),
+            0.4,
+          ),
+        );
+      }
+      break;
+    }
+    case 'steam':
+      for (let i = 0; i < 3; i += 1) {
+        children.push(
+          line(
+            Math.round(width * 0.08 + i * (width * 0.025)),
+            Math.round(height * (0.08 + (i % 2) * 0.03)),
+            Math.max(4, Math.round(width * 0.004)),
+            Math.round(height * 0.12),
+            0.22 - i * 0.04,
+          ),
+        );
+      }
+      break;
+    case 'grid':
+      for (let row = 0; row < 2; row += 1) {
+        for (let col = 0; col < 3; col += 1) {
+          children.push(
+            line(
+              Math.round(width * (0.06 + col * 0.04)),
+              Math.round(height * (0.75 + row * 0.09)),
+              Math.round(width * 0.026),
+              Math.round(height * 0.06),
+              0.2,
+            ),
+          );
+        }
+      }
+      break;
+    case 'spark':
+      children.push(
+        circle(Math.round(width * 0.1), Math.round(height * 0.15), Math.round(height * 0.1), 0.18),
+        circle(
+          Math.round(width * 0.16),
+          Math.round(height * 0.28),
+          Math.round(height * 0.05),
+          0.24,
+        ),
+        circle(
+          Math.round(width * 0.07),
+          Math.round(height * 0.32),
+          Math.round(height * 0.035),
+          0.3,
+        ),
+      );
+      break;
+    default:
+      children.push(
+        circle(
+          Math.round(width - safe.width * 0.35),
+          Math.round(-safe.height * 0.4),
+          Math.round(safe.width * 0.8),
+          0.16,
+        ),
+      );
+  }
+  return { type: 'div', props: { children } };
 }
 
 function parseEmphasis(value: string): Segment[] {

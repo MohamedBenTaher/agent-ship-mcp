@@ -158,7 +158,7 @@ v1 has no device frames. Each output is a background, a caption, and the UI capt
 | Play icon | Android is targeted | `512×512` 32-bit PNG with alpha, generated from `playIcon` or the app icon. A source smaller than 512 is not upscaled; `asset.play_icon` stays a blocker. |
 | App Store icon | iOS is targeted and the app icon is at least 1024 | `1024×1024` opaque PNG for the AppIcon asset catalog. It ships in the build; the API does not upload it. |
 | App Store product page header | iOS is targeted and a capture exists | `3840×1646` 21:9 PNG. Critical artwork stays inside the `1646×661` safe area at `(1097, 493)` from Apple's Creative Assets specification. |
-| App Store Search results | iOS is targeted and a capture exists | `3840×2560` 3:2 PNG (Apple accepts 1920×1280–3840×2560). Critical artwork stays inside the `2168×1030` safe area at `(836, 765)`. |
+| App Store Search results | iOS is targeted and a capture exists | `3840×2560` 3:2 PNG (Apple accepts 1920×1280–3840×2560). Critical artwork stays inside the `2168×1030` safe area at `(836, 765)`. Both creative slots apply the category style inferred from the project description (finance, travel, productivity, health, food, education, games or utility), with a safe-area brand lockup, one highlighted benefit line and the real UI capture. |
 
 Apple has no feature-graphic slot. "Cover" in this product means the Play feature graphic plus the first App Store screenshot, rendered from the same tokens. The product does not invent a third Apple asset.
 

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import sharp from 'sharp';
 import { detectProject, runRenderScreenshots } from '../src/pipeline.js';
-import { sceneFor } from '../src/render/story.js';
+import { appCategory, categoryStyle } from '../src/render/category.js';
 import { loadSnapshot, pair } from '../src/snapshot.js';
 import { cleanup, stageFixture, useHome, writeCapture } from './helpers.js';
 
@@ -69,7 +69,10 @@ describe('Apple creative assets', () => {
       { asset: header, safe: specs.product_page_header.safe_area },
       { asset: search, safe: specs.search_results.safe_area },
     ] as const;
-    const background = sceneFor(detected.chosen.design, 0).background;
+    const background = categoryStyle(
+      appCategory(detected.chosen.identity.displayName),
+      detected.chosen.design,
+    ).from;
     for (const item of cases) {
       const { data, info } = await sharp(item.asset.path).raw().toBuffer({
         resolveWithObject: true,
@@ -84,7 +87,13 @@ describe('Apple creative assets', () => {
         Number.parseInt(background.slice(3, 5), 16),
         Number.parseInt(background.slice(5, 7), 16),
       ];
-      assert.deepEqual(at(5, 5), expected, `${item.asset.slot} corner is not the brand field`);
+      const actual = at(5, 5);
+      for (let channel = 0; channel < 3; channel += 1) {
+        assert.ok(
+          Math.abs((actual[channel] ?? 0) - (expected[channel] ?? 0)) <= 3,
+          `${item.asset.slot} gradient corner channel ${channel}: ${actual[channel]} vs ${expected[channel]}`,
+        );
+      }
 
       const safeData = await sharp(item.asset.path)
         .extract({
