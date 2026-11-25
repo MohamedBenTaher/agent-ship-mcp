@@ -81,6 +81,23 @@ export type Snapshot = {
         id: string;
         accepted_px: { portrait: number[][]; landscape: number[][] };
       }>;
+      creative_assets: {
+        note?: string;
+        product_page_header: {
+          aspect: string;
+          px: [number, number];
+          safe_area: { x: number; y: number; width: number; height: number };
+          formats: string[];
+        };
+        search_results: {
+          aspect: string;
+          min_px: [number, number];
+          max_px: [number, number];
+          px: [number, number];
+          safe_area: { x: number; y: number; width: number; height: number };
+          formats: string[];
+        };
+      };
     };
     metadata: {
       name: { min_chars: number; max_chars: number };
@@ -131,6 +148,8 @@ export type Snapshot = {
     play_tablet10_screenshot_px: [number, number];
     play_phone_screenshot_count_target: number;
     apple_app_store_icon_px: [number, number];
+    apple_product_page_header_px: [number, number];
+    apple_search_results_px: [number, number];
   };
   conflicts: Record<string, { v1_rule?: string }>;
   unverified: Array<{ id: string; do_not?: string }>;

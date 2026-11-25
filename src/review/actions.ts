@@ -372,6 +372,16 @@ function fixedItems(manifest: PacketManifest): ActionItem[] {
       ),
     );
   }
+  if (has('apple.product_page_header') && has('apple.search_results')) {
+    items.push(
+      fixed(
+        'apple',
+        'asset.apple_creative_assets',
+        'App Store creative assets generated',
+        'A 3840×1646 21:9 product page header and a 3840×2560 3:2 Search results image, with the brand and real UI inside Apple’s safe areas.',
+      ),
+    );
+  }
   if (has('play.feature_graphic')) {
     items.push(
       fixed(
@@ -404,6 +414,8 @@ const SLOT_NAMES: Record<AssetSlot, string> = {
   'apple.iphone': 'iPhone',
   'apple.ipad': 'iPad',
   'apple.icon': 'App Store icon',
+  'apple.product_page_header': 'product page header',
+  'apple.search_results': 'search results',
   'play.phone': 'Android phone',
   'play.tablet7': 'Android 7" tablet',
   'play.tablet10': 'Android 10" tablet',

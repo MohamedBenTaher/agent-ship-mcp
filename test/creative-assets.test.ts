@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import sharp from 'sharp';
+import { detectProject, runRenderScreenshots } from '../src/pipeline.js';
+import { sceneFor } from '../src/render/story.js';
+import { loadSnapshot, pair } from '../src/snapshot.js';
+import { cleanup, stageFixture, useHome, writeCapture } from './helpers.js';
+
+describe('Apple creative assets', () => {
+  let home = '';
+  const dirs: string[] = [];
+
+  beforeEach(async () => {
+    home = await useHome();
+    dirs.push(home);
+  });
+
+  afterEach(async () => {
+    await cleanup(...dirs);
+    dirs.length = 0;
+  });
+
+  it('renders header and search-result images inside Apple safe areas', async () => {
+    const root = await stageFixture('react-native-basic');
+    dirs.push(root);
+    const captures = await mkdtemp(path.join(tmpdir(), 'creatives-'));
+    dirs.push(captures);
+    await writeCapture(path.join(captures, 'one.png'), 900, 1600);
+    const detected = await detectProject(root);
+    assert.ok(detected.chosen);
+
+    const rendered = await runRenderScreenshots({
+      projectRoot: root,
+      stores: ['apple'],
+      captures: [{ id: 'one', path: path.join(captures, 'one.png'), locale: 'en-US' }],
+      captions: [
+        {
+          captureId: 'one',
+          locale: 'en-US',
+          headline: 'Split bills, *not* friendships',
+          subhead: 'See who owes what',
+        },
+      ],
+    });
+
+    const snapshot = loadSnapshot();
+    const header = rendered.assets.find((asset) => asset.slot === 'apple.product_page_header');
+    const search = rendered.assets.find((asset) => asset.slot === 'apple.search_results');
+    assert.ok(header);
+    assert.ok(search);
+    assert.deepEqual(
+      [header.width, header.height],
+      pair(snapshot.implementation_choices.apple_product_page_header_px, 'header'),
+    );
+    assert.deepEqual(
+      [search.width, search.height],
+      pair(snapshot.implementation_choices.apple_search_results_px, 'search'),
+    );
+    assert.equal(header.hasAlpha, false);
+    assert.equal(search.hasAlpha, false);
+    assert.deepEqual(header.captureIds, ['one']);
+    assert.deepEqual(search.captureIds, ['one']);
+
+    const specs = snapshot.apple.screenshots.creative_assets;
+    const cases = [
+      { asset: header, safe: specs.product_page_header.safe_area },
+      { asset: search, safe: specs.search_results.safe_area },
+    ] as const;
+    const background = sceneFor(detected.chosen.design, 0).background;
+    for (const item of cases) {
+      const { data, info } = await sharp(item.asset.path).raw().toBuffer({
+        resolveWithObject: true,
+      });
+      const channels = info.channels;
+      const at = (x: number, y: number) => {
+        const i = (y * info.width + x) * channels;
+        return [data[i], data[i + 1], data[i + 2]];
+      };
+      const expected = [
+        Number.parseInt(background.slice(1, 3), 16),
+        Number.parseInt(background.slice(3, 5), 16),
+        Number.parseInt(background.slice(5, 7), 16),
+      ];
+      assert.deepEqual(at(5, 5), expected, `${item.asset.slot} corner is not the brand field`);
+
+      const safeData = await sharp(item.asset.path)
+        .extract({
+          left: item.safe.x,
+          top: item.safe.y,
+          width: item.safe.width,
+          height: item.safe.height,
+        })
+        .raw()
+        .toBuffer();
+      const colors = new Set<number>();
+      for (let i = 0; i < safeData.length; i += channels) {
+        colors.add(
+          ((safeData[i] ?? 0) << 16) | ((safeData[i + 1] ?? 0) << 8) | (safeData[i + 2] ?? 0),
+        );
+        if (colors.size > 20) {
+          break;
+        }
+      }
+      assert.ok(colors.size > 20, `${item.asset.slot} safe area is empty`);
+    }
+  });
+});

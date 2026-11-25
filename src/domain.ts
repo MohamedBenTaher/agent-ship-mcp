@@ -136,6 +136,10 @@ export type AssetSlot =
   | 'apple.ipad'
   /** App Store icon. It ships in the binary's asset catalog; the API does not upload it. */
   | 'apple.icon'
+  /** App Store product page header (21:9, PNG) from Apple Creative Assets. */
+  | 'apple.product_page_header'
+  /** App Store Search results creative (3:2) from Apple Creative Assets. */
+  | 'apple.search_results'
   | 'play.phone'
   | 'play.tablet7'
   | 'play.tablet10'

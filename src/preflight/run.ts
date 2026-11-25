@@ -432,6 +432,12 @@ function expectedSize(slot: Asset['slot']): [number, number] | undefined {
   if (slot === 'apple.icon') {
     return pair(snapshot.implementation_choices.apple_app_store_icon_px, slot);
   }
+  if (slot === 'apple.product_page_header') {
+    return pair(snapshot.implementation_choices.apple_product_page_header_px, slot);
+  }
+  if (slot === 'apple.search_results') {
+    return pair(snapshot.implementation_choices.apple_search_results_px, slot);
+  }
   if (slot === 'play.feature_graphic') {
     return pair(snapshot.google_play.feature_graphic.px, slot);
   }

@@ -33,6 +33,9 @@ sources:
   apple_asset_best_practices:
     url: https://developer.apple.com/app-store/asset-best-practices/
     fetched_on: 2026-11-24
+  apple_creative_assets:
+    url: https://developer.apple.com/help/app-store-connect/reference/app-information/creative-assets-specifications
+    fetched_on: 2026-11-25
   apple_statuses:
     url: https://developer.apple.com/help/app-store-connect/reference/app-information/app-and-submission-statuses/
     fetched_on: 2026-10-18
@@ -101,6 +104,25 @@ apple:
           Required for apps using the iOS 27.1 SDK or later, starting
           April 2027. Outer 1398×2034, inner 2007×2853 (portrait; swap
           for landscape). Out of v1.
+    creative_assets:
+      source: apple_creative_assets
+      note: >
+        Creative assets appear on iOS 27 / iPadOS 27 and later across the product
+        page, Search results, and featuring. A single universal asset can cover
+        both placements, but these targets generate the two placement-specific
+        images (PNG). Critical artwork must stay inside each safe area.
+      product_page_header:
+        aspect: "21:9"
+        px: [3840, 1646]
+        safe_area: { x: 1097, y: 493, width: 1646, height: 661 }
+        formats: [png]
+      search_results:
+        aspect: "3:2"
+        min_px: [1920, 1280]
+        max_px: [3840, 2560]
+        px: [3840, 2560]
+        safe_area: { x: 836, y: 765, width: 2168, height: 1030 }
+        formats: [jpeg, jpg, png]
     best_practices:
       source: apple_asset_best_practices
       search_results_max_visible_screenshots: 3
@@ -429,6 +451,8 @@ implementation_choices:
   play_tablet10_screenshot_px: [1600, 2560]
   play_phone_screenshot_count_target: 4
   apple_app_store_icon_px: [1024, 1024]
+  apple_product_page_header_px: [3840, 1646]
+  apple_search_results_px: [3840, 2560]
   play_feature_graphic_format: png-24-no-alpha
   note: >
     These are render targets inside the verified accepted sets. Shipping a

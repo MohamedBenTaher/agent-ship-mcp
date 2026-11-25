@@ -214,6 +214,8 @@ function isScreenshot(slot: AssetSlot): boolean {
     case 'play.tablet10':
       return true;
     case 'apple.icon':
+    case 'apple.product_page_header':
+    case 'apple.search_results':
     case 'play.feature_graphic':
     case 'play.icon':
       return false;

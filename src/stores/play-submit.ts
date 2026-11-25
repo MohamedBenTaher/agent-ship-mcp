@@ -529,6 +529,8 @@ function imageTypeFor(slot: Asset['slot']): string | undefined {
     case 'apple.iphone':
     case 'apple.ipad':
     case 'apple.icon':
+    case 'apple.product_page_header':
+    case 'apple.search_results':
       return undefined;
     default:
       return assertNever(slot, 'imageTypeFor');

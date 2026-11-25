@@ -227,6 +227,14 @@ describe('packet pipeline', () => {
     const expectedBySlot: Record<string, [number, number]> = {
       'apple.iphone': iphone,
       'apple.icon': pair(snapshot.implementation_choices.apple_app_store_icon_px, 'app icon'),
+      'apple.product_page_header': pair(
+        snapshot.implementation_choices.apple_product_page_header_px,
+        'header',
+      ),
+      'apple.search_results': pair(
+        snapshot.implementation_choices.apple_search_results_px,
+        'search',
+      ),
       'play.phone': phone,
       'play.tablet7': pair(snapshot.implementation_choices.play_tablet7_screenshot_px, 'tablet7'),
       'play.tablet10': pair(

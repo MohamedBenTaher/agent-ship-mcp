@@ -15,6 +15,7 @@ import {
 } from '../domain.js';
 import { assetPolicyHits } from '../metadata/limits.js';
 import { loadSnapshot, pair } from '../snapshot.js';
+import { creativeTree } from './creative.js';
 import { containedSize, featureGraphicBox } from './layout.js';
 import {
   deviceRect,
@@ -50,6 +51,13 @@ export async function renderScreenshots(input: {
   const assets: Asset[] = [];
   mkdirSync(input.outputDir, { recursive: true });
   const iconPromise = renderStoreIcons(input.project, input.stores, input.outputDir);
+  const creativePromise = renderAppleCreativeAssets(
+    input.project,
+    input.stores,
+    input.captures,
+    input.captions,
+    input.outputDir,
+  );
   const slots: Array<{ slot: AssetSlot; size: [number, number] }> = [];
   if (input.stores.includes('apple') && input.project.platforms.includes('ios')) {
     slots.push({
@@ -118,7 +126,11 @@ export async function renderScreenshots(input: {
       );
     }
   }
-  const [rendered, icons] = await Promise.all([Promise.all(pending), iconPromise]);
+  const [rendered, icons, creatives] = await Promise.all([
+    Promise.all(pending),
+    iconPromise,
+    creativePromise,
+  ]);
   for (const item of rendered) {
     findings.push(...item.findings);
     assets.push(item.asset);
@@ -139,8 +151,138 @@ export async function renderScreenshots(input: {
       );
     }
   }
-  assets.push(...icons);
+  assets.push(...icons, ...creatives);
   return { assets, findings };
+}
+
+/**
+ * Apple Creative Assets (product page header + Search results) for iOS targets.
+ * A single first-hand UI capture and the first authored caption per locale
+ * become a brand-led composition inside Apple's safe areas.
+ */
+async function renderAppleCreativeAssets(
+  project: Project,
+  stores: Store[],
+  captures: CaptureInput[],
+  captions: CaptionInput[],
+  outputDir: string,
+): Promise<Asset[]> {
+  if (!stores.includes('apple') || !project.platforms.includes('ios')) {
+    return [];
+  }
+  if (project.design.font.files.length === 0 || captures.length === 0) {
+    return [];
+  }
+  const snapshot = loadSnapshot();
+  const specs = snapshot.apple.screenshots.creative_assets;
+  const assets: Asset[] = [];
+  const locales = [...new Set(captions.map((item) => item.locale))];
+  const weights = fontWeights(project.design);
+  const fonts = project.design.font.files.map((file) => ({
+    name: project.design.font.family,
+    data: cachedFile(file.path),
+    weight: snapWeight(file.weight),
+    style: 'normal' as const,
+  }));
+  const logoSrc = project.design.logo ? dataUri(cachedFile(project.design.logo.path)) : undefined;
+
+  for (const locale of locales) {
+    const caption = captions.find((item) => item.locale === locale && item.headline.trim());
+    const capture = captures.find((item) => (item.captionSharedFrom ?? item.locale) === locale);
+    if (!caption || !capture) {
+      continue;
+    }
+    const meta = await sharp(capture.path).metadata();
+    const sourceWidth = meta.width ?? 9;
+    const sourceHeight = meta.height ?? 19.5;
+    const png = await sharp(capture.path)
+      .resize(
+        Math.min(sourceWidth, 900),
+        Math.round((Math.min(sourceWidth, 900) * sourceHeight) / sourceWidth),
+        {
+          fit: 'inside',
+        },
+      )
+      .png()
+      .toBuffer();
+    const screenSrc = dataUri(png);
+
+    const placements = [
+      {
+        slot: 'apple.product_page_header' as const,
+        size: pair(snapshot.implementation_choices.apple_product_page_header_px, 'header'),
+        safe: specs.product_page_header.safe_area,
+        file: 'apple-product-page-header',
+      },
+      {
+        slot: 'apple.search_results' as const,
+        size: pair(snapshot.implementation_choices.apple_search_results_px, 'search'),
+        safe: specs.search_results.safe_area,
+        file: 'apple-search-results',
+      },
+    ];
+    for (const placement of placements) {
+      const tree = creativeTree({
+        tokens: project.design,
+        sceneIndex: 0,
+        width: placement.size[0],
+        height: placement.size[1],
+        safe: placement.safe,
+        headline: caption.headline,
+        subhead: caption.subhead,
+        brandName: project.identity.displayName,
+        logoSrc,
+        screenSrc,
+        screenWidth: sourceWidth,
+        screenHeight: sourceHeight,
+        weights,
+      });
+      const svg = await satori(tree, {
+        width: placement.size[0],
+        height: placement.size[1],
+        fonts,
+      });
+      const raster = new Resvg(svg, {
+        fitTo: { mode: 'width', value: placement.size[0] },
+        background: 'rgba(0, 0, 0, 0)',
+      }).render();
+      const foreground = await sharp(raster.asPng())
+        .resize(placement.size[0], placement.size[1], { fit: 'fill' })
+        .png()
+        .toBuffer();
+      const base = await backgroundLayer(
+        project.design,
+        placement.size[0],
+        placement.size[1],
+        sceneFor(project.design, 0).background,
+      );
+      const { data, info } = await sharp(base)
+        .composite([{ input: foreground, blend: 'over' }])
+        .flatten({ background: project.design.color.background })
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const encoded = await encodeScreenshotPng(data, {
+        width: info.width,
+        height: info.height,
+        channels: asChannels(info.channels),
+      });
+      const destination = path.join(outputDir, `${placement.file}-${locale}.png`);
+      writeFileSync(destination, encoded);
+      assets.push({
+        slot: placement.slot,
+        locale,
+        path: destination,
+        sha256: sha256(encoded),
+        width: info.width,
+        height: info.height,
+        format: 'png',
+        hasAlpha: false,
+        captureIds: [capture.id],
+      });
+    }
+  }
+  return assets;
 }
 
 async function renderSlot(input: {
@@ -295,6 +437,18 @@ async function renderFramed(input: {
 }
 
 type FontWeight = 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900;
+
+function snapWeight(weight: number): FontWeight {
+  const allowed: FontWeight[] = [100, 200, 300, 400, 500, 600, 700, 800, 900];
+  let best: FontWeight = 400;
+  for (const candidate of allowed) {
+    if (Math.abs(candidate - weight) < Math.abs(best - weight)) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
 type Weights = { headline: number; body: number };
 type FramedInput = Parameters<typeof renderFramed>[0];
 type ShadowRect = ReturnType<typeof deviceRect> & { blur: number; offsetY: number };

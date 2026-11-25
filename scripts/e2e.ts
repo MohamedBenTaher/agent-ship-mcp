@@ -176,6 +176,14 @@ async function runProject(client: Client, fixture: string): Promise<Record<strin
       ),
       'apple.ipad': pair(snapshot.implementation_choices.apple_ipad_screenshot_px, 'ipad'),
       'apple.icon': pair(snapshot.implementation_choices.apple_app_store_icon_px, 'app icon'),
+      'apple.product_page_header': pair(
+        snapshot.implementation_choices.apple_product_page_header_px,
+        'header',
+      ),
+      'apple.search_results': pair(
+        snapshot.implementation_choices.apple_search_results_px,
+        'search',
+      ),
     };
     const storeAccess = sealed.storeAccess as
       | { ask?: string; guides?: Array<{ store: string; steps: string[] }> }
@@ -189,7 +197,14 @@ async function runProject(client: Client, fixture: string): Promise<Record<strin
     const slots = new Set(
       ((screenshots.assets as Array<{ slot: string }>) ?? []).map((asset) => asset.slot),
     );
-    for (const slot of ['apple.iphone', 'play.phone', 'play.tablet7', 'play.tablet10']) {
+    for (const slot of [
+      'apple.iphone',
+      'apple.product_page_header',
+      'apple.search_results',
+      'play.phone',
+      'play.tablet7',
+      'play.tablet10',
+    ]) {
       if (!slots.has(slot)) {
         throw new Error(`${fixture} did not render ${slot}`);
       }

@@ -1112,7 +1112,13 @@ function fieldSpecs(store: Store): ListingSpec[] {
 function slotsFor(store: Store): AssetSlot[] {
   switch (store) {
     case 'apple':
-      return ['apple.iphone', 'apple.ipad', 'apple.icon'];
+      return [
+        'apple.iphone',
+        'apple.ipad',
+        'apple.icon',
+        'apple.product_page_header',
+        'apple.search_results',
+      ];
     case 'google':
       return ['play.phone', 'play.tablet7', 'play.tablet10', 'play.feature_graphic', 'play.icon'];
     default:
@@ -1128,6 +1134,10 @@ function slotLabel(slot: AssetSlot): string {
       return 'iPad screenshot';
     case 'apple.icon':
       return 'App Store icon';
+    case 'apple.product_page_header':
+      return 'Product page header';
+    case 'apple.search_results':
+      return 'Search results';
     case 'play.phone':
       return 'Phone screenshot';
     case 'play.tablet7':
@@ -1151,6 +1161,10 @@ function slotFolder(slot: AssetSlot): string {
       return 'ipad';
     case 'apple.icon':
       return 'app-store-icon';
+    case 'apple.product_page_header':
+      return 'product-page-header';
+    case 'apple.search_results':
+      return 'search-results';
     case 'play.phone':
       return 'phone';
     case 'play.tablet7':
@@ -1172,7 +1186,9 @@ function figureClass(slot: AssetSlot): string {
       return 'feature';
     case 'play.icon':
     case 'apple.icon':
-      return 'icon';
+    case 'apple.product_page_header':
+    case 'apple.search_results':
+      return 'feature';
     case 'apple.iphone':
     case 'apple.ipad':
     case 'play.phone':

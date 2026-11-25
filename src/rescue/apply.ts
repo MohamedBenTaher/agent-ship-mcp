@@ -290,6 +290,10 @@ function slotSize(slot: AssetSlot): [number, number] | undefined {
       return pair(snapshot.implementation_choices.play_tablet10_screenshot_px, slot);
     case 'apple.icon':
       return pair(snapshot.implementation_choices.apple_app_store_icon_px, slot);
+    case 'apple.product_page_header':
+      return pair(snapshot.implementation_choices.apple_product_page_header_px, slot);
+    case 'apple.search_results':
+      return pair(snapshot.implementation_choices.apple_search_results_px, slot);
     case 'play.feature_graphic':
       return pair(snapshot.google_play.feature_graphic.px, slot);
     case 'play.icon':

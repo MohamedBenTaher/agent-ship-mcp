@@ -156,3 +156,12 @@ Generation tools (`map_app_screens`, `generate_capture_flow`, `capture_screensho
 3. **Design with all customers in mind (4+ asset rating & localization).** Every asset displayed on the App Store must meet a **4+ age rating** — even if the app itself is rated higher — with no explicit, gory, profane, illegal-drug, self-harm, hate, or weapon-aimed-at-viewer imagery. Use inclusive imagery for a global audience and localize overlay text and captures for every language the app supports.
 4. **Win Search results and the product page.** Up to 10 screenshots are allowed per device class, and the first 1–3 appear directly in App Store Search results when no custom search result creative asset is supplied. State the obvious on the opening slides so the app's purpose is clear at a glance, lead with your strongest features, and sequence slides into a cohesive beginning–middle–end story of firsthand UI in use.
 5. **Intentional text, legibility, safe area, and cohesive system.** Use a short phrase (2–5 word headline with one `*emphasized*` word, plus a concrete subhead of at most 7 words) that enhances the visual rather than merely describing it. Keep the focal point inside the center safe area so nothing clips across device sizes (iPhone Dynamic Island, iPad 13", and upcoming iPhone Duo), and keep color palette, typography, iconography, and tone cohesive across the 1024×1024 App Store icon and all screenshots.
+
+## Apple Creative Assets
+
+For iOS targets, `render_screenshots` also generates the two Creative Assets that appear across App Store product pages, Search results, and featuring in iOS 27 / iPadOS 27 and later:
+
+- `apple.product_page_header`: **3840×1646**, 21:9, PNG. The safe area is **1646×661** at `(1097, 493)`.
+- `apple.search_results`: **3840×2560**, 3:2, PNG (Apple accepts 1920×1280 to 3840×2560). The safe area is **2168×1030** at `(836, 765)`.
+
+Both reuse the first authored caption and first UI capture per locale. The brand lockup, benefit headline, `*highlighted*` word, subhead, and device are all placed **inside the safe area**; decorative background art may extend into the auxiliary area. Apple's [Creative Assets specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/creative-assets-specifications) are recorded in `docs/requirements/snapshot.yaml`. Use the product page preview in App Store Connect to confirm the result before submitting.
