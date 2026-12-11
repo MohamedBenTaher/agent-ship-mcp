@@ -377,6 +377,42 @@ function assetFindings(input: PreflightInput): Finding[] {
       );
     }
   }
+  const coverageLocales = [...new Set(input.locales ?? input.project.locales)];
+  const coverageChecks: Array<{
+    store: 'apple' | 'google';
+    slot: Asset['slot'];
+    enabled: boolean;
+  }> = [
+    { store: 'apple', slot: 'apple.iphone', enabled: input.stores.includes('apple') },
+    { store: 'google', slot: 'play.phone', enabled: input.stores.includes('google') },
+  ];
+  for (const check of coverageChecks) {
+    if (!check.enabled) {
+      continue;
+    }
+    const hasAny = input.assets.some((asset) => asset.slot === check.slot);
+    if (!hasAny) {
+      continue;
+    }
+    for (const locale of coverageLocales) {
+      const covered = input.assets.some(
+        (asset) => asset.slot === check.slot && asset.locale === locale,
+      );
+      if (!covered) {
+        findings.push(
+          finding({
+            id: 'asset.locale.missing',
+            severity: 'warning',
+            store: check.store,
+            stage: 'assets',
+            field: locale,
+            message: `No ${check.slot} screenshot for locale ${locale}. The packet covers other locales only.`,
+            fix: `Capture in ${locale} or pass a ${locale} caption, then re-run render_screenshots with locales including ${locale}.`,
+          }),
+        );
+      }
+    }
+  }
   for (const asset of input.assets) {
     if (asset.slot === 'play.icon') {
       continue;

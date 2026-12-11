@@ -71,19 +71,66 @@ export function storyGeometry(
   captureHeight: number,
 ): StoryGeometry {
   const unit = Math.round(Math.min(width, height * 0.46));
-  const deviceWidth = Math.round(unit * 0.76);
-  const bezel = Math.max(6, Math.round(deviceWidth * 0.032));
-  const screenWidth = deviceWidth - bezel * 2;
+  const deviceTop = Math.round(height * 0.3);
+  const bottomLimit = Math.round(height * 0.97);
+  let deviceWidth = Math.round(unit * 0.76);
+  let bezel = Math.max(6, Math.round(deviceWidth * 0.032));
+  let screenWidth = deviceWidth - bezel * 2;
+  let screenHeight = Math.round((screenWidth * captureHeight) / captureWidth);
+  // A tall capture must still fit: shrink the device instead of clipping it.
+  if (deviceTop + bezel * 2 + screenHeight > bottomLimit) {
+    const scale = (bottomLimit - deviceTop) / (screenHeight + bezel * 2);
+    deviceWidth = Math.max(48, Math.floor(deviceWidth * scale));
+    bezel = Math.max(6, Math.round(deviceWidth * 0.032));
+    screenWidth = deviceWidth - bezel * 2;
+    screenHeight = Math.round((screenWidth * captureHeight) / captureWidth);
+  }
   return {
     unit,
     paddingX: Math.round(width * 0.08),
     paddingTop: Math.round(height * 0.07),
-    deviceTop: Math.round(height * 0.3),
+    deviceTop,
     deviceWidth,
     bezel,
     screenWidth,
-    screenHeight: Math.round((screenWidth * captureHeight) / captureWidth),
+    screenHeight,
   };
+}
+
+/** Shrink a headline until it fits the text column in at most maxLines lines. */
+export function fitHeadlineSize(
+  headline: string,
+  size: number,
+  maxWidth: number,
+  maxLines = 2,
+): number {
+  const words = stripEmphasis(headline).split(/\s+/).filter(Boolean);
+  if (words.length === 0 || maxWidth <= 0) {
+    return size;
+  }
+  const longest = Math.max(...words.map((word) => word.length));
+  const byLongestWord = Math.floor(maxWidth / Math.max(1, longest * 0.62));
+  let fitted = Math.max(12, Math.min(size, byLongestWord));
+  const linesFor = (candidate: number): number => {
+    const perLine = Math.max(4, Math.floor(maxWidth / (candidate * 0.52)));
+    let lines = 1;
+    let lineLength = 0;
+    for (const word of words) {
+      const wordLength = word.length + 1;
+      if (lineLength > 0 && lineLength + wordLength > perLine) {
+        lines += 1;
+        lineLength = 0;
+      }
+      lineLength += wordLength;
+    }
+    return lines;
+  };
+  let guard = 0;
+  while (linesFor(fitted) > maxLines && fitted > size * 0.42 && guard < 16) {
+    fitted = Math.round(fitted * 0.92);
+    guard += 1;
+  }
+  return Math.max(12, fitted);
 }
 
 export function stripEmphasis(value: string): string {
@@ -113,7 +160,14 @@ export function storyTree(input: {
     copy.push(brandRow(input.brand, family, input.bodyWeight, scene, geometry.unit));
   }
   copy.push(
-    headlineNode(input.headline, headlineSize, input.headlineWeight, family, scene, textWidth),
+    headlineNode(
+      input.headline,
+      fitHeadlineSize(input.headline, headlineSize, textWidth),
+      input.headlineWeight,
+      family,
+      scene,
+      textWidth,
+    ),
   );
   if (input.subhead) {
     copy.push({
@@ -356,7 +410,7 @@ function parseEmphasis(value: string): Segment[] {
   return segments;
 }
 
-function readableOn(background: string, preferred: string[]): string {
+export function readableOn(background: string, preferred: string[]): string {
   for (const color of preferred) {
     if (contrast(color, background) >= BODY_CONTRAST) {
       return color;

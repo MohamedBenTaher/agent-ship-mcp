@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import sharp from 'sharp';
 import type { Asset, PacketManifest } from '../src/domain.js';
 import { packetDir } from '../src/home.js';
-import { actionPlan } from '../src/review/actions.js';
+import { ACTION_GUIDANCE, actionPlan } from '../src/review/actions.js';
 import { renderReviewPage, writeReviewPage } from '../src/review/page.js';
 import { cleanup, useHome } from './helpers.js';
 
@@ -265,3 +265,96 @@ function manifest(): PacketManifest {
     stage: 'sealed',
   };
 }
+
+describe('blocker guidance coverage', () => {
+  const REQUIRED_IDS = [
+    'asset.capture.upscale',
+    'asset.locale.missing',
+    'asset.locale.skipped',
+    'capture.command.failed',
+    'capture.command.missing',
+    'capture.command.output',
+    'capture.directory.missing',
+    'capture.empty',
+    'capture.unreadable',
+    'design.splash.missing',
+    'locale.defaulted',
+    'locale.draft_translation',
+    'metadata.locale.unsupported',
+    'metadata.play_short.format',
+    'metadata.play_title.emoji',
+    'privacy.map.incomplete',
+    'privacy.map.unverified',
+    'privacy.purpose.unmapped',
+    'privacy.unmapped',
+    'project.framework.ambiguous',
+    'project.identity.conflict',
+    'project.identity.dynamic_config',
+    'project.identity.ios',
+    'project.identity.android',
+    'project.root.missing',
+    'verify.identity.drift',
+    'verify.snapshot.drift',
+    'verify.state.unknown',
+    'verify.store.unreadable',
+    'verify.version.drift',
+  ];
+
+  it('has actionable guidance for every known blocker id', () => {
+    for (const id of REQUIRED_IDS) {
+      const guidance = ACTION_GUIDANCE[id];
+      assert.ok(guidance, `missing guidance for ${id}`);
+      assert.ok(guidance.title.length > 0, `${id} needs a title`);
+      assert.ok(
+        (guidance.steps?.length ?? 0) > 0 || guidance.tool,
+        `${id} needs steps or a delegatable tool`,
+      );
+    }
+  });
+
+  it('injects runnable tool args and config snippets', () => {
+    const packet = manifest();
+    packet.preflight = [
+      {
+        id: 'metadata.limit',
+        severity: 'blocker',
+        store: 'apple',
+        stage: 'metadata',
+        field: 'description',
+        message: 'Too long.',
+        fix: 'Shorten it.',
+      },
+      {
+        id: 'apple.privacy_policy_url.missing',
+        severity: 'blocker',
+        store: 'apple',
+        stage: 'preflight',
+        message: 'Missing privacy URL.',
+        fix: 'Set it.',
+      },
+      {
+        id: 'asset.locale.missing',
+        severity: 'warning',
+        store: 'apple',
+        stage: 'assets',
+        field: 'fr-FR',
+        message: 'No screenshot for fr-FR.',
+        fix: 'Render it.',
+      },
+    ];
+    const plan = actionPlan(packet, []);
+    const byId = new Map(plan.map((item) => [item.id, item]));
+    assert.deepEqual(byId.get('metadata.limit')?.tool?.args, {
+      locales: ['en-US'],
+      stores: ['apple', 'google'],
+    });
+    assert.deepEqual(byId.get('asset.locale.missing')?.tool?.args, {
+      stores: ['apple', 'google'],
+      locales: ['fr-FR'],
+    });
+    assert.match(
+      byId.get('apple.privacy_policy_url.missing')?.snippet?.text ?? '',
+      /privacyPolicyUrl/,
+    );
+  });
+});

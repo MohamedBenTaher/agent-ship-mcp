@@ -1,6 +1,6 @@
 import type { DesignTokens } from '../domain.js';
 import { type AppCategory, categoryStyle } from './category.js';
-import { contrast, type SatoriNode, sceneFor, stripEmphasis } from './story.js';
+import { contrast, fitHeadlineSize, type SatoriNode, sceneFor, stripEmphasis } from './story.js';
 
 type Segment = { text: string; emphasis: boolean };
 
@@ -49,6 +49,8 @@ export function creativeTree(input: CreativeInput): SatoriNode {
   }
   const screenHeight = Math.min(deviceHeight, Math.round((deviceWidth * sourceH) / sourceW));
   const screenWidth = deviceWidth;
+  const copyWidth = Math.max(160, safe.width - (input.screenSrc ? deviceWidth + gap : 0));
+  const fittedHeadlineSize = fitHeadlineSize(input.headline, headlineSize, copyWidth, 2);
 
   const copyChildren: SatoriNode[] = [];
   if (input.brandName) {
@@ -104,11 +106,11 @@ export function creativeTree(input: CreativeInput): SatoriNode {
     props: {
       style: {
         display: 'flex',
-        width: Math.round(headlineSize * 0.65),
-        height: Math.max(6, Math.round(headlineSize * 0.08)),
+        width: Math.round(fittedHeadlineSize * 0.65),
+        height: Math.max(6, Math.round(fittedHeadlineSize * 0.08)),
         borderRadius: 999,
         backgroundColor: scene.highlight,
-        marginBottom: Math.round(headlineSize * 0.22),
+        marginBottom: Math.round(fittedHeadlineSize * 0.22),
       },
       children: [],
     },
@@ -120,7 +122,7 @@ export function creativeTree(input: CreativeInput): SatoriNode {
       .filter(Boolean)
       .map((word) => ({ text: word, emphasis: segment.emphasis })),
   );
-  const pad = Math.round(headlineSize * 0.14);
+  const pad = Math.round(fittedHeadlineSize * 0.14);
   copyChildren.push({
     type: 'div',
     props: {
@@ -131,7 +133,7 @@ export function creativeTree(input: CreativeInput): SatoriNode {
         rowGap: Math.round(headlineSize * 0.08),
         fontFamily: input.tokens.font.family,
         fontWeight: input.weights.headline,
-        fontSize: headlineSize,
+        fontSize: fittedHeadlineSize,
         lineHeight: 1.02,
         letterSpacing: -Math.round(headlineSize * 0.025),
         color: ink,

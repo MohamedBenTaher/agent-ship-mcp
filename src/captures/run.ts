@@ -4,6 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { type Finding, finding, type Project, sha256 } from '../domain.js';
+import { inferLocaleFromPath } from '../locales.js';
 import { appScreensDir } from '../project/paths.js';
 
 const execFileAsync = promisify(execFile);
@@ -25,6 +26,8 @@ export type CapturedImage = {
   width: number;
   height: number;
   sha256: string;
+  /** Locale inferred from the file path, when the path carries one. */
+  locale?: string;
 };
 
 export type CaptureRun = {
@@ -49,7 +52,7 @@ export async function captureFromProject(project: Project): Promise<CaptureRun> 
         copyImagesInto(fallback, directory);
       }
     }
-    const captures = await scanDirectory(directory, findings);
+    const captures = await scanDirectory(directory, findings, project.locales);
     if (captures.length === 0) {
       findings.push(
         finding({
@@ -97,7 +100,7 @@ export async function captureFromProject(project: Project): Promise<CaptureRun> 
     return {
       provider: 'directory',
       directory,
-      captures: await scanDirectory(directory, findings),
+      captures: await scanDirectory(directory, findings, project.locales),
       findings,
       durationMs: Date.now() - startedAt,
     };
@@ -156,7 +159,7 @@ export async function captureFromProject(project: Project): Promise<CaptureRun> 
       }),
     );
   }
-  const captures = await scanDirectory(output, findings);
+  const captures = await scanDirectory(output, findings, project.locales);
   if (captures.length === 0) {
     findings.push(
       finding({
@@ -179,7 +182,11 @@ export async function captureFromProject(project: Project): Promise<CaptureRun> 
   };
 }
 
-async function scanDirectory(directory: string, findings: Finding[]): Promise<CapturedImage[]> {
+async function scanDirectory(
+  directory: string,
+  findings: Finding[],
+  knownLocales: string[] = [],
+): Promise<CapturedImage[]> {
   const files: string[] = [];
   const walk = (current: string, depth: number): void => {
     if (depth > 2 || !existsSync(current)) {
@@ -198,7 +205,14 @@ async function scanDirectory(directory: string, findings: Finding[]): Promise<Ca
   };
   walk(directory, 0);
   const captures: CapturedImage[] = [];
-  for (const file of files.sort().slice(0, 10)) {
+  const perLocale = new Map<string, number>();
+  const usedIds = new Set<string>();
+  for (const file of files.sort()) {
+    const locale = inferLocaleFromPath(file, knownLocales);
+    const bucket = locale ?? '';
+    if ((perLocale.get(bucket) ?? 0) >= 10) {
+      continue;
+    }
     try {
       const meta = await sharp(file).metadata();
       if (!meta.width || !meta.height) {
@@ -214,12 +228,19 @@ async function scanDirectory(directory: string, findings: Finding[]): Promise<Ca
         );
         continue;
       }
+      perLocale.set(bucket, (perLocale.get(bucket) ?? 0) + 1);
+      let id = captureId(file, locale, captures.length + 1);
+      if (usedIds.has(id)) {
+        id = `${id}-${captures.length + 1}`;
+      }
+      usedIds.add(id);
       captures.push({
-        id: captureId(file, captures.length + 1),
+        id,
         path: file,
         width: meta.width,
         height: meta.height,
         sha256: sha256(readFileSync(file)),
+        ...(locale ? { locale } : {}),
       });
     } catch {
       findings.push(
@@ -237,13 +258,18 @@ async function scanDirectory(directory: string, findings: Finding[]): Promise<Ca
   return captures;
 }
 
-function captureId(file: string, index: number): string {
+function captureId(file: string, locale: string | undefined, index: number): string {
   const base = path
     .basename(file, path.extname(file))
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return base.length > 0 ? base : `capture-${index}`;
+  const stem = base.length > 0 ? base : `capture-${index}`;
+  if (!locale) {
+    return stem;
+  }
+  const tag = locale.toLowerCase().replace('_', '-');
+  return stem.endsWith(tag) ? stem : `${tag}-${stem}`;
 }
 
 /** A capture command run owns the output directory: earlier captures must not join this set. */

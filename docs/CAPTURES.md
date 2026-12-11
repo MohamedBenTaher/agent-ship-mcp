@@ -146,6 +146,20 @@ Then in the MCP client:
 3. `render_feature_graphic` with no locale/headline — same defaults
 
 Pass `captures` explicitly when you want a different subset or custom captions. The tool never deletes your files; it stores paths and hashes.
+## Languages: resources for every covered locale
+
+`detect_project` collects the app's locales from `agentship.project.json`, Expo `locales`, Flutter `.arb` files, iOS `.lproj` folders and Android `values-*` folders (defaulting to `en-US` with a `locale.defaulted` warning when none are found). Resources are then generated per covered locale:
+
+1. **Capture per locale (recommended).** Name files or folders with the locale so captures are stamped correctly: `screenshots/fr-FR/home.png`, `screenshots/home.fr-FR.png` or `home_fr-FR.png` all work, for both the directory and command providers. Capture the UI in that language — the renderer never launches a simulator itself, so per-locale UI captures come from your flow (set the simulator language before each run).
+2. **Render with `locales`.** Call `render_screenshots` with `locales: ["en-US", "fr-FR"]` plus a translated caption per locale. Each locale uses its own captures when present; otherwise the primary-language capture is reused with the translated overlay only. A locale with neither a capture nor a caption is skipped with an `asset.locale.skipped` warning — the primary language is never published under another locale tag silently.
+3. **Feature graphic per locale.** Call `render_feature_graphic` with `locales` and one translated `captions` entry per locale to get one `play.feature_graphic` asset per language.
+4. **Preflight coverage.** `asset.locale.missing` warns when a targeted store has screenshots for some packet locales but not others.
+
+Listing/metadata copy follows the same rule: `build_metadata` drafts per requested locale from that locale's own project text when present; other locales stay ungrounded until source text or a confirmed translation exists (`locale.draft_translation`).
+
+## Design direction from external design tools
+
+The renderer is deterministic and offline: it cannot call a design MCP or skill at render time, and re-running a packet must produce the same bytes. Use tools such as Doop/canvas design MCPs or design skills (e.g. Hallmark-style landing-page critique) **agent-side** to art-direct a project — palette, motif, caption voice, category — and encode the decisions into design tokens (`agentship.tokens.json`), the project category/description, and authored captions. The built-in category presets (finance, travel, productivity, health, food, education, games, utility) then apply that direction consistently to screenshots and Apple Creative Assets.
 
 ## iOS App Store asset best practices
 

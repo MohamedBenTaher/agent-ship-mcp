@@ -24,6 +24,7 @@ import {
   blockers,
   type DataPractice,
   type Finding,
+  finding,
   INTERNAL_STATUSES,
   type InternalStatus,
   isStoreConfirmedSource,
@@ -164,6 +165,8 @@ export async function runRenderScreenshots(input: {
   stores: Store[];
   captures?: CaptureInput[];
   captions?: CaptionInput[];
+  /** Target locales: expand to captures/captions in each covered language. */
+  locales?: string[];
 }): Promise<{ assets: Asset[]; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
   const key = projectKey(project.root);
@@ -173,10 +176,18 @@ export async function runRenderScreenshots(input: {
       'No captures are available. Run capture_screenshots first, or pass captures explicitly. The renderer does not launch a simulator.',
     );
   }
-  const captions = input.captions?.length ? input.captions : defaultCaptions(project, captures);
+  const expanded = expandCapturesForLocales(project, captures, input.captions, input.locales);
+  if (expanded.captures.length === 0) {
+    throw new Error(
+      'No captures remain for the requested locales. Capture per locale or pass a translated caption for each locale.',
+    );
+  }
+  const captions = input.captions?.length
+    ? input.captions
+    : defaultCaptions(project, expanded.captures);
   const rendered = await renderScreenshots({
     stores: input.stores,
-    captures,
+    captures: expanded.captures,
     captions,
     project,
     outputDir: path.join(workDir(key), 'rendered'),
@@ -195,7 +206,65 @@ export async function runRenderScreenshots(input: {
     })),
   );
   saveCaptions(key, captions, (item) => item.captureId.startsWith('feature-graphic:'));
-  return { assets: published, findings: rendered.findings };
+  return {
+    assets: published,
+    findings: [...expanded.findings, ...rendered.findings],
+  };
+}
+
+/**
+ * Expand captures to requested locales. A locale uses its own captures when
+ * present; otherwise the primary-language capture is reused only when the
+ * caller supplied a translated caption for that locale. Locales with neither
+ * are skipped with a finding instead of silently shipping the wrong language.
+ */
+function expandCapturesForLocales(
+  project: Project,
+  captures: CaptureInput[],
+  captions: CaptionInput[] | undefined,
+  locales: string[] | undefined,
+): { captures: CaptureInput[]; findings: Finding[] } {
+  if (!locales?.length) {
+    return { captures, findings: [] };
+  }
+  const baseLocale = project.locales[0] ?? captures[0]?.locale ?? 'en-US';
+  const baseCaptures = captures.filter((item) => item.locale === baseLocale);
+  const bases =
+    baseCaptures.length > 0
+      ? baseCaptures
+      : captures.filter((item) => item.locale === captures[0]?.locale);
+  const findings: Finding[] = [];
+  const result: CaptureInput[] = [];
+  for (const locale of locales) {
+    if (locale === baseLocale) {
+      result.push(...bases);
+      continue;
+    }
+    const own = captures.filter((item) => item.locale === locale);
+    if (own.length > 0) {
+      result.push(...own);
+      continue;
+    }
+    const hasCaption = (captions ?? []).some((item) => item.locale === locale);
+    if (!hasCaption) {
+      findings.push(
+        finding({
+          id: 'asset.locale.skipped',
+          severity: 'warning',
+          store: 'both',
+          stage: 'assets',
+          field: locale,
+          message: `No capture or translated caption for locale ${locale}; it was skipped instead of publishing the primary language under another locale.`,
+          fix: `Capture the app in ${locale} (name files with the locale, e.g. ${locale}/home.png) or pass a ${locale} caption to render_screenshots.`,
+        }),
+      );
+      continue;
+    }
+    for (const base of bases) {
+      result.push({ id: base.id, path: base.path, locale });
+    }
+  }
+  return { captures: result, findings };
 }
 
 function storedCaptures(key: string): CaptureInput[] {
@@ -270,7 +339,7 @@ export async function runCaptureScreenshots(input: { projectRoot: string }): Pro
       'captures',
       run.captures.map((capture) => ({
         id: capture.id,
-        locale: project.locales[0] ?? 'en-US',
+        locale: capture.locale ?? project.locales[0] ?? 'en-US',
         sourcePath: capture.path,
       })),
     );
@@ -295,31 +364,55 @@ export async function runRenderFeature(input: {
   locale?: string;
   headline?: string;
   subhead?: string;
-}): Promise<{ asset?: Asset; findings: Finding[] }> {
+  /** Render one feature graphic per locale (each needs its own translated copy). */
+  locales?: string[];
+  captions?: Array<{ locale: string; headline: string; subhead?: string }>;
+}): Promise<{ asset?: Asset; assets: Asset[]; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
   const key = projectKey(project.root);
-  const locale = input.locale ?? project.locales[0] ?? 'en-US';
-  const headline = input.headline ?? project.identity.displayName;
-  const subhead = input.subhead ?? firstSentence(project.description ?? '');
-  const rendered = await renderFeatureGraphic({
-    locale,
-    headline,
-    subhead,
-    project,
-    outputDir: path.join(workDir(key), 'rendered'),
-  });
-  const published = renderFeatureAsset(project, rendered.asset);
+  const fallbackHeadline = input.headline ?? project.identity.displayName;
+  const fallbackSubhead = input.subhead ?? firstSentence(project.description ?? '');
+  const targets = input.captions?.length
+    ? input.captions.map((item) => ({
+        locale: item.locale,
+        headline: item.headline,
+        subhead: item.subhead ?? '',
+      }))
+    : (input.locales?.length ? input.locales : [input.locale ?? project.locales[0] ?? 'en-US']).map(
+        (locale) => ({ locale, headline: fallbackHeadline, subhead: fallbackSubhead }),
+      );
+  const findings: Finding[] = [];
+  const published: Asset[] = [];
+  const featureCaptions: CaptionInput[] = [];
+  for (const target of targets) {
+    const rendered = await renderFeatureGraphic({
+      locale: target.locale,
+      headline: target.headline,
+      subhead: target.subhead,
+      project,
+      outputDir: path.join(workDir(key), 'rendered'),
+    });
+    findings.push(...rendered.findings);
+    const asset = renderFeatureAsset(project, rendered.asset);
+    if (asset) {
+      published.push(asset);
+    }
+    featureCaptions.push({
+      captureId: `feature-graphic:${target.locale}`,
+      locale: target.locale,
+      headline: target.headline,
+      subhead: target.subhead,
+    });
+  }
   const previous = loadWork<Asset[]>(key, 'assets') ?? [];
   const kept = previous.filter((asset) => asset.slot !== 'play.feature_graphic');
-  saveWork(key, 'assets', published ? [...kept, published] : kept);
-  const featureCaption = {
-    captureId: `feature-graphic:${locale}`,
-    locale,
-    headline,
-    subhead,
-  };
-  saveCaptions(key, [featureCaption], (item) => item.captureId !== featureCaption.captureId);
-  return { asset: published, findings: rendered.findings };
+  saveWork(key, 'assets', [...kept, ...published]);
+  saveCaptions(
+    key,
+    featureCaptions,
+    (item) => !featureCaptions.some((next) => next.captureId === item.captureId),
+  );
+  return { asset: published[0], assets: published, findings };
 }
 
 function saveCaptions(

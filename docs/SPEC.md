@@ -411,7 +411,7 @@ A locale is a BCP-47 tag. v1 ships the project's primary locale and any locale t
 
 The tool may draft a further locale only when the user names it. That draft is marked `locale.draft_translation` and cannot be sealed for submit until the user confirms that locale. Machine translation is a draft, not a submission.
 
-Screenshot captions and metadata are both keyed by locale. An asset rendered for `en-US` is never reused for `ja` with the English caption burned in. If the user wants the same pixels, they confirm an explicit share, and the packet records `captionSharedFrom`.
+Screenshot captions and metadata are both keyed by locale. An asset rendered for `en-US` is never reused for `ja` with the English caption burned in. If the user wants the same pixels, they confirm an explicit share, and the packet records `captionSharedFrom`. `render_screenshots` accepts `locales` to expand captures across every covered language: per-locale captures win, the primary capture is reused only with an explicit translated caption for that locale, and uncovered locales are skipped with `asset.locale.skipped` instead of being silently mislabelled. `render_feature_graphic` likewise renders one asset per locale when given translated captions. Preflight warns with `asset.locale.missing` when a targeted store lacks screenshots for a packet locale.
 
 Apple and Google locale enums are not the same set. A tag the target store does not list is `metadata.locale.unsupported` (blocker) for that store. The enum is loaded from the current API schema at implementation. It is not hardcoded in this document.
 

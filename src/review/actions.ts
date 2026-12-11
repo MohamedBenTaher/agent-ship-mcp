@@ -179,16 +179,22 @@ const GUIDANCE: Record<string, Guidance> = {
     title: 'Pin the brand colors and font',
     tool: { name: 'extract_design' },
   },
-  'design.splash.missing': {
+  'project.identity.ios': {
     owner: 'you',
-    title: 'Add the splash image referenced by the app config',
+    title: 'Set the iOS bundle identifier',
+    steps: [
+      'Set expo.ios.bundleId in app.json (or PRODUCT_BUNDLE_IDENTIFIER in Xcode) to the id registered in App Store Connect.',
+      'Ask your agent to re-run detect_project.',
+    ],
   },
-  'locale.draft_translation': {
+  'project.identity.android': {
     owner: 'you',
-    title: 'Review the machine-drafted translation',
+    title: 'Set the Android application id',
+    steps: [
+      'Set expo.android.package in app.json (or applicationId in android/app/build.gradle) to the id registered in Play Console.',
+      'Ask your agent to re-run detect_project.',
+    ],
   },
-  'project.identity.ios': { owner: 'you', title: 'Set the iOS bundle identifier' },
-  'project.identity.android': { owner: 'you', title: 'Set the Android application id' },
   'apple.ipad.support_unknown': {
     owner: 'you',
     title: 'Say whether the app supports iPad',
@@ -197,7 +203,257 @@ const GUIDANCE: Record<string, Guidance> = {
       'If it is true, an iPad screenshot set is required and AgentShip renders it.',
     ],
   },
+  'asset.capture.upscale': {
+    owner: 'agent',
+    title: 'Recapture at a size closer to the store target',
+    steps: [
+      'The capture had to be enlarged past 1.5×, so it will look soft in the store.',
+      'Recapture on a matching simulator/device (iPhone 6.3-inch Dynamic Island or 13-inch iPad) and re-run capture_screenshots, then render_screenshots.',
+    ],
+    tool: { name: 'capture_screenshots' },
+  },
+  'asset.locale.missing': {
+    owner: 'agent',
+    title: 'Generate screenshots for the missing locale',
+    steps: [
+      'The packet covers other locales only, so shoppers in this language fall back to the default screenshots.',
+      'Capture the app in this locale (name files with the locale, e.g. fr-FR/home.png) or pass a translated caption, then re-run render_screenshots with locales including it.',
+    ],
+    tool: { name: 'render_screenshots' },
+  },
+  'asset.locale.skipped': {
+    owner: 'agent',
+    title: 'Provide a capture or translated caption for the skipped locale',
+    steps: [
+      'AgentShip skipped this locale rather than publishing the primary language under another locale tag.',
+      'Capture in this locale or supply its caption via render_screenshots, then re-run.',
+    ],
+    tool: { name: 'render_screenshots' },
+  },
+  'capture.command.failed': {
+    owner: 'agent',
+    title: 'Fix the capture command and retry',
+    steps: [
+      'Run the captures.command from agentship.project.json directly in the app root and read the error.',
+      'Fix the flow (app id, device, simulator login state), then re-run capture_screenshots.',
+    ],
+    tool: { name: 'capture_screenshots' },
+  },
+  'capture.command.missing': {
+    owner: 'agent',
+    title: 'Configure a capture command',
+    steps: [
+      'Add captures.command to agentship.project.json. The command must write PNG/JPEG files into $AGENTSHIP_CAPTURE_OUT.',
+      'For Maestro, end the flow with takeScreenshot per screen and copy the files into $AGENTSHIP_CAPTURE_OUT.',
+    ],
+    tool: { name: 'capture_screenshots' },
+  },
+  'capture.command.output': {
+    owner: 'agent',
+    title: 'Check the capture command output',
+    steps: [
+      'Review the recorded command output for warnings (missing app, uninstalled build, skipped screens).',
+      'Fix anything it flags, then re-run capture_screenshots.',
+    ],
+    tool: { name: 'capture_screenshots' },
+  },
+  'capture.directory.missing': {
+    owner: 'agent',
+    title: 'Create the capture directory or fix its config',
+    steps: [
+      'Create the configured directory and drop PNG/JPEG screenshots into it, or correct captures.directory in agentship.project.json.',
+      'Then re-run capture_screenshots.',
+    ],
+    tool: { name: 'capture_screenshots' },
+  },
+  'capture.empty': {
+    owner: 'agent',
+    title: 'Make the capture command write images',
+    steps: [
+      'The command finished without writing PNG/JPEG files into $AGENTSHIP_CAPTURE_OUT.',
+      'Check where your framework writes screenshots (Maestro path changed across versions) and copy them into $AGENTSHIP_CAPTURE_OUT, then re-run capture_screenshots.',
+    ],
+    tool: { name: 'capture_screenshots' },
+  },
+  'capture.unreadable': {
+    owner: 'you',
+    title: 'Replace the unreadable screenshot file',
+    steps: [
+      'The skipped file has no readable dimensions. Replace it with a valid PNG or JPEG.',
+      'Ask your agent to re-run capture_screenshots.',
+    ],
+  },
+  'design.splash.missing': {
+    owner: 'you',
+    title: 'Add the splash image referenced by the app config',
+    steps: [
+      'app.json points expo.splash.image at a file that does not exist.',
+      'Export a splash PNG (and a dark-mode variant if you use one), update the path/backgroundColor, then ask your agent to re-run detect_project and extract_design.',
+    ],
+  },
+  'locale.defaulted': {
+    owner: 'you',
+    title: 'Declare the languages the app supports',
+    steps: [
+      'No arb files, .lproj folders, Android values-* folders or expo.locales were found, so AgentShip assumed en-US.',
+      'List every language the app is translated into in agentship.project.json; resources are then generated for each covered locale.',
+      'Ask your agent to re-run detect_project.',
+    ],
+  },
+  'locale.draft_translation': {
+    owner: 'you',
+    title: 'Confirm the machine-drafted translation for this locale',
+    steps: [
+      'This locale is not one the project already contains, so its listing copy is an unconfirmed draft.',
+      'Read the draft on this page. If the translation is correct, tell your agent to re-seal with confirmedLocales including this locale.',
+      'If it is wrong, correct the source text and rebuild metadata for this locale first.',
+    ],
+    tool: { name: 'build_metadata' },
+  },
+  'metadata.locale.unsupported': {
+    owner: 'you',
+    title: 'Use a locale tag the store actually lists',
+    steps: [
+      'This tag is not in the verified store locale list in the snapshot.',
+      'Pick the exact tag from App Store Connect / Play Console language lists (e.g. en-US, fr-FR, pt-BR), rebuild metadata, and re-seal.',
+    ],
+  },
+  'metadata.play_short.format': {
+    owner: 'agent',
+    title: 'Rewrite the Play short description as plain sentences',
+    steps: [
+      'Play requires plain text: no line breaks, emoji or repeated punctuation in the short description.',
+      'Your agent rewrites it with build_metadata, then re-seal.',
+    ],
+    tool: { name: 'build_metadata' },
+  },
+  'metadata.play_title.emoji': {
+    owner: 'agent',
+    title: 'Remove emoji from the Play title',
+    steps: [
+      'Play forbids emoji in the app title.',
+      'Your agent rebuilds metadata with the plain app name, then re-seal.',
+    ],
+    tool: { name: 'build_metadata' },
+  },
+  'privacy.map.incomplete': {
+    owner: 'you',
+    title: 'Complete the privacy data-practice answers',
+    steps: [
+      'Some detected data use has no privacy answer yet.',
+      'Tell your agent which data the app collects, shares or uses for tracking; it records the practices, generates the policy, and re-seals.',
+    ],
+    tool: { name: 'generate_privacy_policy' },
+  },
+  'privacy.map.unverified': {
+    owner: 'you',
+    title: 'Confirm the unverified privacy mappings',
+    steps: [
+      'These data types map to store labels that are not verified yet.',
+      'Re-read the App Store / Play privacy pages for each row on this page and confirm, or remove the practice if the app does not do it.',
+    ],
+  },
+  'privacy.purpose.unmapped': {
+    owner: 'you',
+    title: 'Give every collected data type a purpose',
+    steps: [
+      'Collected data without a purpose cannot be filed on either store.',
+      'Tell your agent the purpose (app functionality, analytics, advertising, etc.) for each one; it re-seals with the completed practices.',
+    ],
+  },
+  'privacy.unmapped': {
+    owner: 'you',
+    title: 'Map or remove the unmapped data practice',
+    steps: [
+      'This data type has no App Store / Play label mapping in the snapshot.',
+      'If the app really collects it, tell your agent and it will record the closest practice; otherwise remove the practice and re-seal.',
+    ],
+  },
+  'project.framework.ambiguous': {
+    owner: 'you',
+    title: 'Remove the second framework marker from the app root',
+    steps: [
+      'Both React Native and Flutter markers exist at the root, so AgentShip cannot tell which app this is.',
+      'Move the unused package.json or pubspec.yaml out of the app root (monorepo apps belong in their own subdirectory).',
+      'Ask your agent to re-run detect_project.',
+    ],
+  },
+  'project.identity.conflict': {
+    owner: 'you',
+    title: 'Align the conflicting app identifiers',
+    steps: [
+      'app.json, eas.json and native config disagree on the bundle id / package name.',
+      'Pick the registered store identifier and set it consistently in app.json (expo.ios.bundleId / expo.android.package), eas.json and Xcode/Gradle.',
+      'Ask your agent to re-run detect_project.',
+    ],
+  },
+  'project.identity.dynamic_config': {
+    owner: 'you',
+    title: 'Make the app config static so identifiers can be read',
+    steps: [
+      'app.config.js computes values at runtime; AgentShip reads static files only and never executes config code.',
+      'Move bundle id, package name, version and locales into a static app.json (or keep app.config.js but also set the same literal values in app.json).',
+      'Ask your agent to re-run detect_project.',
+    ],
+  },
+  'project.root.missing': {
+    owner: 'you',
+    title: 'Point AgentShip at the app root',
+    steps: [
+      'The configured project root does not exist or is not an app directory.',
+      'Start OpenCode from the app directory, or set AGENTSHIP_PROJECT_ROOT in the MCP server env to the app folder.',
+      'Ask your agent to re-run detect_project.',
+    ],
+    tool: { name: 'detect_project' },
+  },
+  'verify.identity.drift': {
+    owner: 'you',
+    title: 'Upload the build this packet describes',
+    steps: [
+      'The store record for this bundle id / package name does not match the sealed packet identity.',
+      'Upload the matching build from Xcode / EAS / Play Console, attach it to the version, then ask your agent to re-run verify.',
+    ],
+    tool: { name: 'verify' },
+  },
+  'verify.snapshot.drift': {
+    owner: 'agent',
+    title: 'Re-seal against the current store snapshot',
+    steps: [
+      'Store rules or limits changed since this packet was sealed.',
+      'Your agent re-runs preflight and seal_packet so the packet is checked against the current snapshot.',
+    ],
+    tool: { name: 'verify' },
+  },
+  'verify.state.unknown': {
+    owner: 'you',
+    title: 'Check the release status in the store console',
+    steps: [
+      'The store state could not be read, so AgentShip cannot confirm where this release is.',
+      'Open App Store Connect / Play Console and check the version status, then ask your agent to re-run verify.',
+    ],
+    tool: { name: 'verify' },
+  },
+  'verify.store.unreadable': {
+    owner: 'you',
+    title: 'Fix store API access, then re-verify',
+    steps: [
+      'The store API could not be read (missing or invalid key, or network).',
+      'Provide working store keys with configure_store_credentials (see Store API access below), then ask your agent to re-run verify.',
+    ],
+    tool: { name: 'configure_store_credentials' },
+  },
+  'verify.version.drift': {
+    owner: 'you',
+    title: 'Upload a build with the sealed version and build number',
+    steps: [
+      'The build attached in the store does not match the version/build in this packet.',
+      'Upload a build with the exact version and build number, attach it to the version, then ask your agent to re-run verify.',
+    ],
+    tool: { name: 'verify' },
+  },
 };
+
+export const ACTION_GUIDANCE: Readonly<Record<string, Guidance>> = GUIDANCE;
 
 const ANDROID_DEFAULT_PERMISSIONS = new Set([
   'android.permission.READ_EXTERNAL_STORAGE',
@@ -310,8 +566,113 @@ function fromFinding(item: Finding, manifest: PacketManifest): ActionItem {
     title: guidance?.title ?? item.message,
     detail: item.message,
     steps,
-    ...(guidance?.tool ? { tool: guidance.tool } : {}),
+    ...(guidance?.tool ? { tool: withToolArgs(guidance.tool, manifest, item) } : {}),
+    ...snippetFor(item, manifest),
   };
+}
+
+function withToolArgs(
+  tool: { name: string; args?: Record<string, unknown> },
+  manifest: PacketManifest,
+  item: Finding,
+): { name: string; args: Record<string, unknown> } {
+  const defaults: Record<string, unknown> = {};
+  switch (tool.name) {
+    case 'build_metadata':
+      defaults.locales =
+        item.id === 'locale.draft_translation' && item.field ? [item.field] : manifest.locales;
+      defaults.stores = manifest.stores;
+      break;
+    case 'render_screenshots':
+      defaults.stores = manifest.stores;
+      if (
+        (item.id === 'asset.locale.missing' || item.id === 'asset.locale.skipped') &&
+        item.field
+      ) {
+        defaults.locales = [item.field];
+      }
+      break;
+    case 'render_feature_graphic':
+      if (item.field) {
+        defaults.locale = item.field;
+      }
+      break;
+    case 'verify':
+      defaults.packetId = manifest.id;
+      if (manifest.stores.length > 0) {
+        defaults.stores = manifest.stores;
+      }
+      break;
+    case 'seal_packet':
+      defaults.stores = manifest.stores;
+      defaults.locales = manifest.locales;
+      defaults.confirmCopy = true;
+      defaults.confirmPrivacy = true;
+      defaults.requiresLogin = manifest.requiresLogin;
+      break;
+  }
+  return { name: tool.name, args: { ...defaults, ...(tool.args ?? {}) } };
+}
+
+function snippetFor(
+  item: Finding,
+  manifest: PacketManifest,
+): { snippet: NonNullable<ActionItem['snippet']> } | Record<string, never> {
+  const hintsRaw = manifest.project.storeHints;
+  const hints =
+    hintsRaw && typeof hintsRaw === 'object' && !Array.isArray(hintsRaw)
+      ? (hintsRaw as Record<string, unknown>)
+      : {};
+  const hint = (key: string): string | undefined =>
+    typeof hints[key] === 'string' && (hints[key] as string).trim()
+      ? (hints[key] as string)
+      : undefined;
+  const json = (value: unknown): string => JSON.stringify(value, null, 2);
+  const make = (
+    label: string,
+    value: unknown,
+  ): { snippet: NonNullable<ActionItem['snippet']> } => ({
+    snippet: { label, text: json(value) },
+  });
+  if (
+    item.id === 'apple.privacy_policy_url.missing' ||
+    item.id === 'google.privacy_policy_url.missing'
+  ) {
+    return make('agentship.project.json', {
+      privacyPolicyUrl: hint('privacyPolicyUrl') ?? 'https://YOUR-SITE/privacy',
+    });
+  }
+  if (item.id === 'apple.support_url.missing') {
+    return make('agentship.project.json', {
+      supportUrl: hint('supportUrl') ?? 'https://YOUR-SITE/support',
+    });
+  }
+  if (item.id === 'metadata.required.missing' && item.field === 'copyright') {
+    return make('agentship.project.json', { copyright: hint('copyright') ?? '2026 Your Name' });
+  }
+  if (item.id === 'project.identity.ios') {
+    return make('app.json', { expo: { ios: { bundleId: 'com.example.app' } } });
+  }
+  if (item.id === 'project.identity.android') {
+    return make('app.json', { expo: { android: { package: 'com.example.app' } } });
+  }
+  if (item.id === 'design.splash.missing') {
+    return make('app.json', {
+      expo: { splash: { image: './assets/splash.png', backgroundColor: '#FFFFFF' } },
+    });
+  }
+  if (item.id === 'locale.defaulted') {
+    return make('agentship.project.json', { locales: ['en-US'] });
+  }
+  if (item.id === 'apple.ipad.support_unknown') {
+    return make('app.json', { expo: { ios: { supportsTablet: true } } });
+  }
+  if (item.id === 'asset.play_icon') {
+    return make('agentship.project.json', {
+      playIcon: hint('playIcon') ?? 'assets/play-icon.png',
+    });
+  }
+  return {};
 }
 
 function permissionItem(manifest: PacketManifest): Omit<ActionItem, 'severity'> | undefined {
@@ -509,7 +870,10 @@ function listingQualityItems(manifest: PacketManifest): ActionItem[] {
             `Write a standalone ${field.label.toLowerCase()} that states one benefit, within the store limit.`,
             'Your agent redrafts it with build_metadata; confirm the new copy, then re-seal.',
           ],
-          tool: { name: 'build_metadata' },
+          tool: {
+            name: 'build_metadata',
+            args: { locales: manifest.locales, stores: manifest.stores },
+          },
         });
       }
       if (store === 'apple' && fields.keywords) {
@@ -535,7 +899,10 @@ function listingQualityItems(manifest: PacketManifest): ActionItem[] {
               'Drop those terms and fill the freed bytes with words people type when they look for an app like this one: the job it does, its category and its synonyms.',
               'Your agent redrafts the keywords with build_metadata; confirm them, then re-seal.',
             ],
-            tool: { name: 'build_metadata' },
+            tool: {
+              name: 'build_metadata',
+              args: { locales: manifest.locales, stores: manifest.stores },
+            },
             snippet: { label: 'Keywords without the wasted terms', text: kept.join(',') },
           });
         }

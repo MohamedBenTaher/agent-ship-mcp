@@ -15,11 +15,13 @@ import {
 } from '../domain.js';
 import { assetPolicyHits } from '../metadata/limits.js';
 import { loadSnapshot, pair } from '../snapshot.js';
-import { appCategory } from './category.js';
+import { appCategory, categoryStyle } from './category.js';
 import { creativeTree } from './creative.js';
 import { containedSize, featureGraphicBox } from './layout.js';
 import {
+  contrast,
   deviceRect,
+  readableOn,
   type SatoriNode,
   sceneFor,
   storyGeometry,
@@ -189,7 +191,10 @@ async function renderAppleCreativeAssets(
 
   for (const locale of locales) {
     const caption = captions.find((item) => item.locale === locale && item.headline.trim());
-    const capture = captures.find((item) => (item.captionSharedFrom ?? item.locale) === locale);
+    const capture =
+      captures.find((item) => item.id === caption?.captureId && item.locale === locale) ??
+      captures.find((item) => item.id === caption?.captureId) ??
+      captures.find((item) => (item.captionSharedFrom ?? item.locale) === locale);
     if (!caption || !capture) {
       continue;
     }
@@ -301,6 +306,9 @@ async function renderSlot(input: {
     capturePath: input.capture.path,
     scene: input.scene,
     brandName: input.project.identity.displayName,
+    category: appCategory(
+      `${input.project.identity.displayName} ${input.project.description ?? ''}`,
+    ),
     headline: input.caption.headline,
     subhead: input.caption.subhead,
     width: input.size[0],
@@ -376,6 +384,7 @@ async function renderFramed(input: {
   width: number;
   height: number;
   feature: boolean;
+  category?: import('./category.js').AppCategory;
   output: string;
 }): Promise<{
   path: string;
@@ -477,7 +486,27 @@ function fontWeights(tokens: DesignTokens): Weights {
 
 async function screenshotTree(input: FramedInput, weights: Weights): Promise<FramedTree> {
   const findings: Finding[] = [];
-  const scene = sceneFor(input.tokens, input.scene ?? 0);
+  const baseScene = sceneFor(input.tokens, input.scene ?? 0);
+  const style = categoryStyle(input.category ?? 'utility', input.tokens);
+  const fieldText = readableOn(style.from, [
+    baseScene.text,
+    input.tokens.color.text,
+    input.tokens.color.surface,
+  ]);
+  let highlight = baseScene.highlight;
+  if (contrast(highlight, style.from) < 1.25) {
+    highlight = input.tokens.color.accent;
+  }
+  if (contrast(highlight, style.from) < 1.25) {
+    highlight = fieldText;
+  }
+  const scene = {
+    ...baseScene,
+    background: style.from,
+    text: fieldText,
+    highlight,
+    highlightText: readableOn(highlight, [fieldText, '#111111', '#FFFFFF']),
+  };
   let screenSrc: string | undefined;
   let geometry = storyGeometry(input.width, input.height, 9, 19.5);
   if (input.capturePath) {
@@ -518,7 +547,9 @@ async function screenshotTree(input: FramedInput, weights: Weights): Promise<Fra
   return {
     node,
     findings,
-    ...(input.tokens.backgroundOverride ? {} : { background: scene.background }),
+    ...(input.tokens.backgroundOverride
+      ? {}
+      : { background: `linear-gradient(135deg, ${style.from} 0%, ${style.to} 100%)` }),
     ...(screenSrc
       ? {
           shadow: {
@@ -833,6 +864,13 @@ async function backgroundLayer(
       .removeAlpha()
       .png()
       .toBuffer();
+  }
+  const gradient = /^linear-gradient\(135deg, (#[0-9a-fA-F]{6}) 0%, (#[0-9a-fA-F]{6}) 100%\)$/.exec(
+    color.trim(),
+  );
+  if (gradient) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${gradient[1]}"/><stop offset="1" stop-color="${gradient[2]}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/></svg>`;
+    return sharp(Buffer.from(svg)).png().toBuffer();
   }
   return sharp({
     create: {
