@@ -70,7 +70,10 @@ function resolveCreativePicks(
   const picks: Record<string, string> = {};
   const groups = new Map<string, string[]>();
   for (const asset of assets) {
-    if (!asset.variant || (asset.slot !== 'apple.product_page_header' && asset.slot !== 'apple.search_results')) {
+    if (
+      !asset.variant ||
+      (asset.slot !== 'apple.product_page_header' && asset.slot !== 'apple.search_results')
+    ) {
       continue;
     }
     const key = `${asset.slot}:${asset.locale}`;
@@ -80,7 +83,12 @@ function resolveCreativePicks(
   }
   for (const [key, variants] of groups) {
     const wanted = requested?.[key];
-    picks[key] = wanted && variants.includes(wanted) ? wanted : variants.includes('a') ? 'a' : (variants.sort()[0] ?? 'a');
+    picks[key] =
+      wanted && variants.includes(wanted)
+        ? wanted
+        : variants.includes('a')
+          ? 'a'
+          : (variants.sort()[0] ?? 'a');
   }
   return picks;
 }

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { captureFromProject } from './captures/run.js';
 import {
@@ -17,6 +17,8 @@ import {
   saveWork,
   statusCount,
 } from './db.js';
+import { dtcgToPartialTokens, tokensToAgentshipFile, tokensToDesignTokens } from './design/dtcg.js';
+import { type FigmaFetch, fetchFigmaVariables, figmaVariablesToTokens } from './design/figma.js';
 import { extractDesign } from './design/tokens.js';
 import type { DogfoodReport } from './dogfood/run.js';
 import {
@@ -667,6 +669,172 @@ function reportNextSteps(input: {
   return steps;
 }
 
+export async function runExportDesignTokens(input: {
+  projectRoot: string;
+  format?: 'dtcg' | 'figma' | 'agentship';
+  outputPath?: string;
+}): Promise<{
+  path: string;
+  format: string;
+  source: string;
+  fontFamily: string;
+  bundledFallback: boolean;
+}> {
+  const project = await requireProject(input.projectRoot);
+  const design = await extractProjectDesign(input.projectRoot);
+  const format = input.format ?? 'dtcg';
+  const data =
+    format === 'agentship'
+      ? tokensToAgentshipFile(design.tokens, project.root)
+      : tokensToDesignTokens(design.tokens, project.root, format === 'figma' ? 'figma' : 'dtcg');
+  const target = input.outputPath
+    ? path.resolve(project.root, input.outputPath)
+    : format === 'agentship'
+      ? path.join(project.root, 'agentship.tokens.json')
+      : path.join(
+          project.root,
+          'agentship',
+          format === 'figma' ? 'design-tokens.figma.json' : 'design-tokens.json',
+        );
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, `${JSON.stringify(data, null, 2)}\n`);
+  return {
+    path: target,
+    format,
+    source: design.tokens.source,
+    fontFamily: design.tokens.font.family,
+    bundledFallback: design.tokens.font.bundledFallback,
+  };
+}
+
+export async function runImportDesignTokens(input: {
+  projectRoot: string;
+  sourcePath?: string;
+  figmaFileKey?: string;
+  figmaFetch?: FigmaFetch;
+}): Promise<{
+  path: string;
+  mapped: string[];
+  warnings: string[];
+  tokens: Project['design'];
+  findings: Finding[];
+}> {
+  const project = await requireProject(input.projectRoot);
+  let mapped: ReturnType<typeof dtcgToPartialTokens>;
+  if (input.figmaFileKey) {
+    const token = process.env.FIGMA_ACCESS_TOKEN;
+    if (!token) {
+      throw new Error(
+        'FIGMA_ACCESS_TOKEN is not set. Create a Figma personal access token with file_content:read scope, or import a Figma Tokens JSON file with sourcePath instead.',
+      );
+    }
+    const payload = await fetchFigmaVariables(input.figmaFileKey, token, input.figmaFetch);
+    mapped = figmaVariablesToTokens(payload);
+  } else if (input.sourcePath) {
+    const file = path.resolve(project.root, input.sourcePath);
+    if (!existsSync(file)) {
+      throw new Error(`Design token file not found: ${file}`);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      throw new Error(`Design token file is not valid JSON: ${file}`);
+    }
+    mapped = dtcgToPartialTokens(parsed);
+  } else {
+    throw new Error(
+      'Pass sourcePath (DTCG or Figma Tokens JSON) or figmaFileKey (live Figma import).',
+    );
+  }
+  if (Object.keys(mapped.tokens).length === 0) {
+    throw new Error(
+      `No AgentShip tokens could be mapped from the import.${mapped.warnings.length ? ` Warnings: ${mapped.warnings.join('; ')}` : ''}`,
+    );
+  }
+  const target = path.join(project.root, 'agentship.tokens.json');
+  writeFileSync(target, `${JSON.stringify(mapped.tokens, null, 2)}\n`);
+  const design = await extractProjectDesign(input.projectRoot);
+  return {
+    path: target,
+    mapped: Object.keys(mapped.tokens),
+    warnings: mapped.warnings,
+    tokens: design.tokens,
+    findings: design.findings,
+  };
+}
+
+export async function runExportVariantBoard(input: {
+  projectRoot: string;
+  packetId?: string;
+}): Promise<{ dir: string; boardPath: string; frames: number; packetId?: string }> {
+  const project = await requireProject(input.projectRoot);
+  const key = projectKey(project.root);
+  let assets: Asset[];
+  let sourceDir: string;
+  let picks: Record<string, string> = {};
+  if (input.packetId) {
+    const loaded = loadPacket(input.packetId);
+    if (!loaded) {
+      throw new Error(`No packet ${input.packetId}`);
+    }
+    assets = loaded.manifest.assets;
+    sourceDir = packetDir(input.packetId);
+    picks = loaded.manifest.creativePicks ?? {};
+  } else {
+    assets = loadWork<Asset[]>(key, 'assets') ?? [];
+    sourceDir = '';
+    picks = loadWork<Record<string, string>>(key, 'creativePicks') ?? {};
+  }
+  const creatives = assets.filter(
+    (asset) => asset.slot === 'apple.product_page_header' || asset.slot === 'apple.search_results',
+  );
+  if (creatives.length === 0) {
+    throw new Error(
+      'No creative variants to export. Run render_screenshots for an iOS target first.',
+    );
+  }
+  const dir = input.packetId
+    ? path.join(packetDir(input.packetId), 'variant-board')
+    : path.join(project.root, 'agentship', 'variant-board');
+  mkdirSync(dir, { recursive: true });
+  const frames = creatives.map((asset) => {
+    const source = path.isAbsolute(asset.path) ? asset.path : path.resolve(sourceDir, asset.path);
+    if (!existsSync(source)) {
+      throw new Error(`Variant source missing: ${source}`);
+    }
+    const variant = asset.variant ?? 'a';
+    const file = `${asset.slot.replaceAll('.', '-')}-${asset.locale}-variant-${variant}.png`;
+    copyFileSync(source, path.join(dir, file));
+    return {
+      slot: asset.slot,
+      locale: asset.locale,
+      variant,
+      variantLabel: asset.variantLabel ?? '',
+      file,
+      width: asset.width,
+      height: asset.height,
+      picked: picks[`${asset.slot}:${asset.locale}`] === variant,
+      pickCall: {
+        tool: 'record_creative_pick',
+        arguments: { slot: asset.slot, locale: asset.locale, variant },
+      },
+    };
+  });
+  const board = {
+    schema: 'agentship.variant-board.v1' as const,
+    packetId: input.packetId,
+    exportedAt: new Date().toISOString(),
+    picks,
+    frames,
+    instructions:
+      'Create one design frame per entry (e.g. a Doop canvas frame or a Figma frame) using the listed image file. After the human picks a variant, call record_creative_pick with pickCall.arguments and re-seal.',
+  };
+  const boardPath = path.join(dir, 'board.json');
+  writeFileSync(boardPath, `${JSON.stringify(board, null, 2)}\n`);
+  return { dir, boardPath, frames: frames.length, packetId: input.packetId };
+}
+
 export async function runRecordCreativePick(input: {
   projectRoot: string;
   slot: 'apple.product_page_header' | 'apple.search_results';
@@ -677,7 +845,8 @@ export async function runRecordCreativePick(input: {
   const key = projectKey(project.root);
   const assets = loadWork<Asset[]>(key, 'assets') ?? [];
   const exists = assets.some(
-    (asset) => asset.slot === input.slot && asset.locale === input.locale && asset.variant === input.variant,
+    (asset) =>
+      asset.slot === input.slot && asset.locale === input.locale && asset.variant === input.variant,
   );
   if (!exists) {
     throw new Error(

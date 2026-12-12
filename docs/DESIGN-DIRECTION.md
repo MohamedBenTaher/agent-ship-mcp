@@ -79,9 +79,10 @@ feedback dataset it would overfit our own templates and cost more than it earns.
 | Integration | Role | Runtime dependency? |
 | --- | --- | --- |
 | Design skills (Hallmark, frontend-design, impeccable) | Agent-side critique and direction before rendering | No — agent harness only |
-| Design canvas MCPs (Doop, tldraw) | Visual exploration, variant boards, human-in-the-loop picks | No — agent-side |
+| Design canvas MCPs (Doop, tldraw) | Variant boards via `export_variant_board`; frame creation agent-side | Board package: yes (`board.json` + images) |
 | Image generation MCP/model | Background art/illustration variants (opt-in) | Optional, per-project flag |
-| Figma templates (Apple-provided) | Human designer handoff; tokens mirror template safe areas | No |
+| Figma | Tokens via DTCG/Figma Tokens JSON + live variables import | Yes — `export_design_tokens` / `import_design_tokens` (see `docs/DESIGN-INTEGRATIONS.md`) |
+| Pencil / Penpot | Standard DTCG tokens + board package | By format, no native plugin |
 | App Store product page optimization / Play experiments | Real conversion feedback on variants | Data source for Phase 3 |
 | Contrast/accessibility checkers | Validate text-over-field combinations | Built-in (already contrast-gated) |
 

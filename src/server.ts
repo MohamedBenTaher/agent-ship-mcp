@@ -5,12 +5,15 @@ import { registerCaptureScreenshots } from './tools/capture_screenshots.js';
 import { registerConfigureStoreCredentials } from './tools/configure_store_credentials.js';
 import { registerDetectProject } from './tools/detect_project.js';
 import { registerExplainStoreError } from './tools/explain_store_error.js';
+import { registerExportDesignTokens } from './tools/export_design_tokens.js';
 import { registerExportLaunchKit } from './tools/export_launch_kit.js';
+import { registerExportVariantBoard } from './tools/export_variant_board.js';
 import { registerExtractDesign } from './tools/extract_design.js';
 import { registerGenerateCaptureFlow } from './tools/generate_capture_flow.js';
 import { registerGeneratePrivacyPolicy } from './tools/generate_privacy_policy.js';
 import { registerGenerateReport } from './tools/generate_report.js';
 import { registerGetPacket } from './tools/get_packet.js';
+import { registerImportDesignTokens } from './tools/import_design_tokens.js';
 import { registerMapAppScreens } from './tools/map_app_screens.js';
 import { registerMapStoreDifferences } from './tools/map_store_differences.js';
 import { registerMonitor } from './tools/monitor.js';
@@ -62,6 +65,9 @@ export function createServer(): McpServer {
   registerExplainStoreError(server);
   registerRescue(server);
   registerExportLaunchKit(server);
+  registerExportDesignTokens(server);
+  registerExportVariantBoard(server);
+  registerImportDesignTokens(server);
   registerConfigureStoreCredentials(server);
   return server;
 }
