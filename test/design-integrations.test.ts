@@ -167,6 +167,8 @@ describe('design token pipeline', () => {
     });
     const board = await runExportVariantBoard({ projectRoot: root });
     assert.equal(board.frames, 4);
+    assert.equal(existsSync(board.boardHtmlPath), true);
+    assert.match(readFileSync(board.boardHtmlPath, 'utf8'), /variant-b\.png/);
     const manifest = JSON.parse(readFileSync(board.boardPath, 'utf8')) as {
       frames: Array<{ file: string; variant: string; pickCall: { tool: string } }>;
     };

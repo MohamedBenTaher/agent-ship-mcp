@@ -61,7 +61,50 @@ call and re-seal. Requires the Doop MCP connection in your client
 (`/mcps` → sign in); AgentShip itself makes no network calls.
 
 With `packetId`, the board exports from that sealed packet instead of the
-latest render.
+latest render. The export also writes `board.html` — a self-contained HTML
+board (relative images, variant labels, pick instructions) that drops into
+HTML-native editors such as Paper.
+
+**Live example:** canvas `AgentShip Variant Board — billy` (created via the
+Doop MCP: billy tokens → four frames, one per creative variant, with uploaded
+variant images and pick instructions). Reproduce it with
+`export_variant_board { packetId }`, then create one frame per `board.json`
+entry in Doop (tokens first, then frames).
+
+## Paper (paper.design)
+
+Paper is HTML-native with a bidirectional MCP server (24 tools: read frames,
+write artboards/layouts, screenshots, JSX). It connects from the desktop app,
+not a URL:
+
+1. Install/open **Paper Desktop** (the MCP server starts with the app).
+2. Open the **MCP panel** (top-right callout, or right panel with nothing
+   selected) and click **Add to OpenCode** — one-click local config.
+   Manual fallback: copy the Paper CLI path from the panel and use it as the
+   server command with argument `mcp`.
+3. Restart OpenCode; Paper tools then appear alongside AgentShip.
+
+AgentShip side: `export_variant_board` also writes `board.html` (self-contained
+HTML with relative images per variant) — Paper files are HTML/CSS, so import
+or paste the board frames directly, then pick with `record_creative_pick`.
+Tokens move via the DTCG exports above. The AgentShip server makes no network
+calls to Paper; the connection is purely agent-side.
+
+## OpenPencil
+
+OpenPencil is an open-source, Figma-compatible editor working on native
+`.fig` files, with a CLI (`openpencil export design.fig -f png|jpg|tailwind-jsx`)
+and an MCP server (`@open-pencil/mcp`, stdio).
+
+- **Connected in OpenCode:** the MCP server is installed globally
+  (`@open-pencil/mcp`) and registered in `~/.config/opencode/opencode.jsonc`
+  (absolute Node path, like AgentShip). Its tools read/edit documents open in
+  the editor and inspect `.fig` structure/tokens.
+- **Workflow:** export the variant board (`export_variant_board`), assemble
+  frames from the board images + `design-tokens.json` in OpenPencil, export
+  screens at 2x for review, pick back through `record_creative_pick`.
+- No server-side OpenPencil API calls: `.fig` writing stays in the editor/MCP
+  layer by design.
 
 ## Pencil / Penpot
 

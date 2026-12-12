@@ -794,7 +794,7 @@ export async function runPushDesignTokensToFigma(input: {
 export async function runExportVariantBoard(input: {
   projectRoot: string;
   packetId?: string;
-}): Promise<{ dir: string; boardPath: string; frames: number; packetId?: string }> {
+}): Promise<{ dir: string; boardPath: string; boardHtmlPath: string; frames: number; packetId?: string }> {
   const project = await requireProject(input.projectRoot);
   const key = projectKey(project.root);
   let assets: Asset[];
@@ -859,7 +859,18 @@ export async function runExportVariantBoard(input: {
   };
   const boardPath = path.join(dir, 'board.json');
   writeFileSync(boardPath, `${JSON.stringify(board, null, 2)}\n`);
-  return { dir, boardPath, frames: frames.length, packetId: input.packetId };
+  const figures = frames
+    .map(
+      (frame) =>
+        `<figure><img src="${frame.file}" alt="${frame.slot} ${frame.locale} variant ${frame.variant}"><figcaption>${frame.slot} · ${frame.locale} · Variant ${frame.variant.toUpperCase()}${frame.variantLabel ? ` · ${frame.variantLabel}` : ''}${frame.picked ? ' · Picked' : ''}</figcaption></figure>`,
+    )
+    .join('');
+  const boardHtmlPath = path.join(dir, 'board.html');
+  writeFileSync(
+    boardHtmlPath,
+    `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AgentShip variant board</title><style>body{font-family:system-ui,sans-serif;margin:24px;background:#f5f4f0;color:#17140f}h1{font-size:20px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}figure{margin:0;background:#fff;border:1px solid #e6e1d7;border-radius:12px;padding:10px}img{width:100%;height:auto;display:block;border-radius:8px}figcaption{font-size:13px;margin-top:8px;color:#5d574d}</style></head><body><h1>AgentShip variant board</h1><p>Pick a variant in your design tool, then call record_creative_pick and re-seal. Import this file or the sibling images into Doop, Paper, Figma or OpenPencil.</p><div class="grid">${figures}</div></body></html>\n`,
+  );
+  return { dir, boardPath, boardHtmlPath, frames: frames.length, packetId: input.packetId };
 }
 
 export async function runRecordCreativePick(input: {
