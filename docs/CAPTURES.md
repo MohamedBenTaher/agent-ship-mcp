@@ -195,4 +195,4 @@ The creative renderer infers the app category from the project name/description 
 | Games | Rich gradient with a spark motif |
 | Utility | Neutral surface-to-background field with an accent arc |
 
-Every preset keeps the real UI capture, one short `*highlighted*` benefit line, and all critical artwork inside Apple's safe area.
+Every preset keeps the real UI capture, one short `*highlighted*` benefit line, and all critical artwork inside Apple's safe area. Layout grammar follows the per-category reference set in `docs/CATEGORY-REFERENCES.md` (finance/food/utility: split; productivity/education: stacked; travel/health/games: immersive), derived from the previews, headers and Search results of each category's top apps — patterns only, never their artwork.

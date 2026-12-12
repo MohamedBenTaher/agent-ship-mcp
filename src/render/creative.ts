@@ -39,17 +39,25 @@ export function creativeTree(input: CreativeInput): SatoriNode {
   const gap = Math.round(safe.width * 0.05);
   const ink = contrast(scene.text, style.to) >= 4.5 ? scene.text : onDark(style.to);
 
-  const deviceHeight = Math.round(safe.height * 0.95);
+  const layout = style.layout;
+  const deviceHeight = Math.round(
+    safe.height * (layout === 'stacked' ? 0.52 : layout === 'immersive' ? 0.98 : 0.95),
+  );
   const sourceW = input.screenWidth ?? 9;
   const sourceH = input.screenHeight ?? 19.5;
   let deviceWidth = Math.round((deviceHeight * sourceW) / sourceH);
-  const maxDeviceWidth = Math.round(safe.width * 0.44);
+  const maxDeviceWidth = Math.round(
+    safe.width * (layout === 'stacked' ? 0.62 : layout === 'immersive' ? 0.52 : 0.44),
+  );
   if (deviceWidth > maxDeviceWidth) {
     deviceWidth = maxDeviceWidth;
   }
   const screenHeight = Math.min(deviceHeight, Math.round((deviceWidth * sourceH) / sourceW));
   const screenWidth = deviceWidth;
-  const copyWidth = Math.max(160, safe.width - (input.screenSrc ? deviceWidth + gap : 0));
+  const copyWidth = Math.max(
+    160,
+    layout === 'stacked' ? safe.width : safe.width - (input.screenSrc ? deviceWidth + gap : 0),
+  );
   const fittedHeadlineSize = fitHeadlineSize(input.headline, headlineSize, copyWidth, 2);
 
   const copyChildren: SatoriNode[] = [];
@@ -240,13 +248,24 @@ export function creativeTree(input: CreativeInput): SatoriNode {
         ],
       },
     });
-    safeChildren.push({
+    const deviceBlock: SatoriNode = {
       type: 'div',
       props: {
         style: { display: 'flex', position: 'relative' },
         children: deviceChildren,
       },
-    });
+    };
+    safeChildren.push(
+      layout === 'stacked'
+        ? {
+            type: 'div',
+            props: {
+              style: { display: 'flex', width: '100%', justifyContent: 'center' },
+              children: [deviceBlock],
+            },
+          }
+        : deviceBlock,
+    );
   }
 
   const children: SatoriNode[] = [
@@ -262,6 +281,9 @@ export function creativeTree(input: CreativeInput): SatoriNode {
           width: safe.width,
           height: safe.height,
           alignItems: 'center',
+          ...(layout === 'stacked'
+            ? { flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch' }
+            : {}),
           gap,
         },
         children: safeChildren,

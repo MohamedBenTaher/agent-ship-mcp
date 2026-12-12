@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import sharp from 'sharp';
 import { detectProject, runRenderScreenshots } from '../src/pipeline.js';
 import { appCategory, categoryStyle } from '../src/render/category.js';
+import { creativeTree } from '../src/render/creative.js';
 import { cleanup, stageFixture, useHome, writeCapture } from './helpers.js';
 
 describe('category style and icon silhouette', () => {
@@ -63,6 +64,70 @@ describe('category style and icon silhouette', () => {
       assert.match(style.to, /^#[0-9a-f]{6}$/);
       assert.notEqual(style.from, style.to);
     }
+  });
+
+  it('assigns reference layouts per category and stacks productivity creatives', () => {
+    const tokens = {
+      source: 'override' as const,
+      color: {
+        background: '#ecead8',
+        surface: '#faf9f0',
+        text: '#22221e',
+        primary: '#ef6a32',
+        secondary: '#5c5b52',
+        accent: '#f5c842',
+      },
+      font: { family: 'Inter', files: [], bundledFallback: true },
+      spacing: 8,
+      radius: 16,
+    };
+    const expected: Record<string, string> = {
+      finance: 'split',
+      travel: 'immersive',
+      productivity: 'stacked',
+      health: 'immersive',
+      food: 'split',
+      education: 'stacked',
+      games: 'immersive',
+      utility: 'split',
+    };
+    for (const [category, layout] of Object.entries(expected)) {
+      const style = categoryStyle(category as never, tokens);
+      assert.equal(style.layout, layout, category);
+      assert.ok(style.formula.length > 0, category);
+    }
+
+    const tree = creativeTree({
+      tokens,
+      category: 'productivity',
+      sceneIndex: 0,
+      width: 3840,
+      height: 2560,
+      safe: { x: 836, y: 765, width: 2168, height: 1030 },
+      headline: 'Every plan, *in order*',
+      subhead: 'Tasks tidy themselves',
+      weights: { headline: 700, body: 500 },
+    });
+    const safeNode = (tree.props.children as Array<Record<string, unknown>>)[1] as {
+      props: { style: Record<string, unknown> };
+    };
+    assert.equal(safeNode.props.style.flexDirection, 'column');
+
+    const splitTree = creativeTree({
+      tokens,
+      category: 'finance',
+      sceneIndex: 0,
+      width: 3840,
+      height: 2560,
+      safe: { x: 836, y: 765, width: 2168, height: 1030 },
+      headline: 'Split bills, *not* friendships',
+      subhead: 'See who owes what',
+      weights: { headline: 700, body: 500 },
+    });
+    const splitSafe = (splitTree.props.children as Array<Record<string, unknown>>)[1] as {
+      props: { style: Record<string, unknown> };
+    };
+    assert.notEqual(splitSafe.props.style.flexDirection, 'column');
   });
 
   it('fills opaque App Store icons without a letterbox border', async () => {

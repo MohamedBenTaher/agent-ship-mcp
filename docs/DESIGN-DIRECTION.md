@@ -108,10 +108,17 @@ Once variant picks and store experiment outcomes exist at scale, train the
 layout scorer (and possibly a caption model) on that data. Generated
 backgrounds remain opt-in per project.
 
-## Open decisions
+## Decisions (2026-12)
 
-1. Target user: indie developers (taste guidance + variants) or agencies
-   (brand control, custom art, approval workflows)?
-2. Cost tolerance: fully offline/free forever, or opt-in paid generation?
-3. Hosting appetite: none (local stdio only) vs. optional hosted rendering?
-4. Variant budget: how many variants per slot before review fatigue?
+1. Target user: **indie developers** — taste and good design are the
+   differentiator; guidance and presets must do the art-direction work.
+2. Cost model: **free and offline-first** — no paid APIs in the default path;
+   the MCP stays free to use and focused on easy, low-risk submissions.
+3. Creative direction: **reference-led per category** — for each category,
+   study the previews, product page headers and Search results of that
+   category's highest-downloaded, most successful apps and reuse their
+   patterns (layout grammar, headline formula, palette behavior, device
+   treatment), never their artwork or trade dress. The curated set lives in
+   `docs/CATEGORY-REFERENCES.md` and drives `src/render/category.ts`.
+4. Hosting: local stdio only for now; variants/feedback come before any
+   hosted or fine-tuned model work (Phase 1 → 2 → 3 above).

@@ -15,6 +15,10 @@ export type CategoryStyle = {
   to: string;
   motif: 'ledger' | 'route' | 'cards' | 'pulse' | 'steam' | 'grid' | 'spark' | 'arc';
   deviceCard: boolean;
+  /** Creative layout grammar from the category reference set (docs/CATEGORY-REFERENCES.md). */
+  layout: 'split' | 'stacked' | 'immersive';
+  /** Headline formula that works in this category's top-listed apps. */
+  formula: string;
 };
 
 /**
@@ -71,6 +75,8 @@ export function categoryStyle(category: AppCategory, tokens: DesignTokens): Cate
         from: mix(primary, background, 0.18),
         to: mix(primary, '#14110f', 0.52),
         motif: 'ledger',
+        layout: 'split',
+        formula: 'Outcome statement with one *highlighted* word (Split bills, *not* friendships)',
         deviceCard: true,
       };
     case 'travel':
@@ -78,6 +84,8 @@ export function categoryStyle(category: AppCategory, tokens: DesignTokens): Cate
         from: mix(accent, background, 0.42),
         to: mix(primary, '#0b3550', 0.62),
         motif: 'route',
+        layout: 'immersive',
+        formula: 'Destination or journey outcome (Every trip, *one* ledger)',
         deviceCard: false,
       };
     case 'productivity':
@@ -85,6 +93,8 @@ export function categoryStyle(category: AppCategory, tokens: DesignTokens): Cate
         from: surface,
         to: mix(background, surface, 0.45),
         motif: 'cards',
+        layout: 'stacked',
+        formula: 'Calm outcome over tidy proof (Every plan, *in order*)',
         deviceCard: true,
       };
     case 'health':
@@ -92,6 +102,8 @@ export function categoryStyle(category: AppCategory, tokens: DesignTokens): Cate
         from: mix(primary, '#0c2a24', 0.35),
         to: mix(primary, '#06211b', 0.75),
         motif: 'pulse',
+        layout: 'immersive',
+        formula: 'Imperative plus measurable outcome (Move *more* today)',
         deviceCard: false,
       };
     case 'food':
@@ -99,6 +111,8 @@ export function categoryStyle(category: AppCategory, tokens: DesignTokens): Cate
         from: mix(accent, background, 0.32),
         to: mix(primary, '#3a1c0e', 0.45),
         motif: 'steam',
+        layout: 'split',
+        formula: 'Sensory benefit, never price-led (Good food, *less* waste)',
         deviceCard: true,
       };
     case 'education':
@@ -106,6 +120,8 @@ export function categoryStyle(category: AppCategory, tokens: DesignTokens): Cate
         from: mix(surface, accent, 0.22),
         to: mix(background, primary, 0.3),
         motif: 'grid',
+        layout: 'stacked',
+        formula: 'Encouragement plus skill (Learn *anything*, daily)',
         deviceCard: false,
       };
     case 'games':
@@ -113,9 +129,18 @@ export function categoryStyle(category: AppCategory, tokens: DesignTokens): Cate
         from: mix(primary, '#1c1140', 0.42),
         to: mix(accent, '#0a061a', 0.7),
         motif: 'spark',
+        layout: 'immersive',
+        formula: 'World or feeling in a few words (A journey in *silence*)',
         deviceCard: false,
       };
     default:
-      return { from: surface, to: background, motif: 'arc', deviceCard: false };
+      return {
+        from: surface,
+        to: background,
+        motif: 'arc',
+        deviceCard: false,
+        layout: 'split',
+        formula: 'Plain job statement (Scan, *done*)',
+      };
   }
 }
