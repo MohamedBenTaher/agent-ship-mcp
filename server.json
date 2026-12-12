@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.MohamedBenTaher/agentship",
+  "title": "AgentShip MCP",
+  "description": "Store submission packets + localized screenshots and creatives for RN & Flutter apps.",
+  "repository": {
+    "url": "github.com/MohamedBenTaher/agent-ship-mcp",
+    "source": "github"
+  },
+  "version": "0.2.2",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "agentship-mcp",
+      "version": "0.2.2",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
