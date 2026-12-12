@@ -18,7 +18,12 @@ import {
   statusCount,
 } from './db.js';
 import { dtcgToPartialTokens, tokensToAgentshipFile, tokensToDesignTokens } from './design/dtcg.js';
-import { type FigmaFetch, fetchFigmaVariables, figmaVariablesToTokens } from './design/figma.js';
+import {
+  type FigmaFetch,
+  fetchFigmaVariables,
+  figmaVariablesToTokens,
+  pushFigmaTokens,
+} from './design/figma.js';
 import { extractDesign } from './design/tokens.js';
 import type { DogfoodReport } from './dogfood/run.js';
 import {
@@ -762,6 +767,28 @@ export async function runImportDesignTokens(input: {
     tokens: design.tokens,
     findings: design.findings,
   };
+}
+
+export async function runPushDesignTokensToFigma(input: {
+  projectRoot: string;
+  figmaFileKey: string;
+  figmaFetch?: FigmaFetch;
+}): Promise<{ fileKey: string; collectionId: string; created: string[]; updated: string[] }> {
+  const token = process.env.FIGMA_ACCESS_TOKEN;
+  if (!token) {
+    throw new Error(
+      'FIGMA_ACCESS_TOKEN is not set. Create a Figma personal access token with file variables read/write access (Enterprise plan may be required for writes), or use export_design_tokens {format:"figma"} for file-based sync.',
+    );
+  }
+  const project = await requireProject(input.projectRoot);
+  const design = await extractProjectDesign(input.projectRoot);
+  return pushFigmaTokens({
+    fileKey: input.figmaFileKey,
+    token,
+    tokens: design.tokens,
+    projectRoot: project.root,
+    fetchFn: input.figmaFetch,
+  });
 }
 
 export async function runExportVariantBoard(input: {

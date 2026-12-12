@@ -9,13 +9,18 @@ import {
   tokensToAgentshipFile,
   tokensToDesignTokens,
 } from '../src/design/dtcg.js';
-import { figmaVariablesToTokens } from '../src/design/figma.js';
+import {
+  buildFigmaPushPayload,
+  figmaVariablesToTokens,
+  pushFigmaTokens,
+} from '../src/design/figma.js';
 import { defaultTokens } from '../src/design/tokens.js';
 import {
   detectProject,
   runExportDesignTokens,
   runExportVariantBoard,
   runImportDesignTokens,
+  runPushDesignTokensToFigma,
   runRenderScreenshots,
 } from '../src/pipeline.js';
 import { cleanup, stageFixture, useHome, writeCapture } from './helpers.js';
@@ -169,6 +174,90 @@ describe('design token pipeline', () => {
     for (const frame of manifest.frames) {
       assert.equal(existsSync(path.join(board.dir, frame.file)), true);
       assert.equal(frame.pickCall.tool, 'record_creative_pick');
+    }
+  });
+});
+
+describe('Figma variables push', () => {
+  const existingPayload = {
+    meta: {
+      variableCollections: {
+        '55:1': { name: 'AgentShip', defaultModeId: '55:2' },
+      },
+      variables: {
+        '55:9': { name: 'color/primary', variableCollectionId: '55:1' },
+      },
+    },
+  };
+
+  it('creates the collection and variables when none exist', () => {
+    const built = buildFigmaPushPayload(sampleTokens(), ROOT, { meta: { variables: {} } });
+    assert.equal(built.collectionId, '9001:1');
+    assert.equal(built.body.variableCollections?.length, 1);
+    assert.equal(built.body.variableModes?.length, 1);
+    assert.equal(built.created.length, 11);
+    assert.equal(built.updated.length, 0);
+    const primary = built.body.variables.find((v) => v.name === 'color/primary') as {
+      valuesByMode: Record<string, { value: { r: number; g: number; b: number; a: number } }>;
+    };
+    const value = Object.values(primary.valuesByMode)[0]?.value;
+    assert.ok(Math.abs((value?.r ?? 0) - 0.937) < 0.01);
+    assert.equal(value?.a, 1);
+  });
+
+  it('updates existing variables by name without recreating the collection', () => {
+    const built = buildFigmaPushPayload(sampleTokens(), ROOT, existingPayload);
+    assert.equal(built.collectionId, '55:1');
+    assert.equal(built.modeId, '55:2');
+    assert.equal(built.body.variableCollections, undefined);
+    assert.deepEqual(built.updated, ['color/primary']);
+    const primary = built.body.variables.find((v) => v.name === 'color/primary') as {
+      action: string;
+      id: string;
+    };
+    assert.equal(primary.action, 'UPDATE');
+    assert.equal(primary.id, '55:9');
+  });
+
+  it('posts the built payload through the injected fetcher', async () => {
+    const calls: string[] = [];
+    let postedBody: unknown;
+    const result = await pushFigmaTokens({
+      fileKey: 'file123',
+      token: 'secret-token',
+      tokens: sampleTokens(),
+      projectRoot: ROOT,
+      fetchFn: async (url, init) => {
+        calls.push(`${init?.method ?? 'GET'} ${url}`);
+        if (init?.method === 'POST') {
+          postedBody = JSON.parse(init.body ?? '{}');
+          return { ok: true, status: 200, json: async () => ({}) };
+        }
+        return { ok: true, status: 200, json: async () => existingPayload };
+      },
+    });
+    assert.deepEqual(result.updated, ['color/primary']);
+    assert.equal(result.created.length, 10);
+    assert.match(calls[1] ?? '', /POST .*\/files\/file123\/variables$/);
+    const body = postedBody as { variables: Array<{ name: string }> };
+    assert.equal(body.variables.length, 11);
+  });
+
+  it('pipeline refuses to push without FIGMA_ACCESS_TOKEN', async () => {
+    const root = await stageFixture('react-native-basic');
+    await detectProject(root);
+    const previous = process.env.FIGMA_ACCESS_TOKEN;
+    delete process.env.FIGMA_ACCESS_TOKEN;
+    try {
+      await assert.rejects(
+        runPushDesignTokensToFigma({ projectRoot: root, figmaFileKey: 'file123' }),
+        /FIGMA_ACCESS_TOKEN is not set/,
+      );
+    } finally {
+      await cleanup(root);
+      if (previous !== undefined) {
+        process.env.FIGMA_ACCESS_TOKEN = previous;
+      }
     }
   });
 });

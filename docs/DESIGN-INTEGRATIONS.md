@@ -8,6 +8,7 @@ the **token and asset-package level**, never as a live render-time dependency:
 | W3C Design Tokens (DTCG) | Export + import (`agentship/design-tokens.json` ↔ `agentship.tokens.json`) | `export_design_tokens`, `import_design_tokens` | Implemented |
 | Figma Tokens JSON | Export + import (file-based) | same tools, `format: "figma"` | Implemented |
 | Figma REST variables | Live import by file key (`FIGMA_ACCESS_TOKEN`, `file_content:read`) | `import_design_tokens { figmaFileKey }` | Implemented |
+| Figma variables write | Push tokens into the file's AgentShip collection (create/update by name) | `push_design_tokens` | Implemented (Enterprise/write scope may be required by Figma) |
 | Doop variant board | Assets + `board.json` frame specs for one frame per variant | `export_variant_board` | Implemented (board creation is agent-side via the Doop MCP) |
 | Pencil / Penpot | Via standard DTCG tokens + board package | file-based | Compatible by format, no native plugin |
 
@@ -40,6 +41,14 @@ Figma Tokens JSON (`{value, type}` leaves) imports through the same path.
   values are reported as warnings (resolve them in Figma first).
 - The server never reads your Figma account for anything else, and tokens are
   stored only as files in the app repo.
+
+- **Live write:** `push_design_tokens { figmaFileKey }` pushes the extracted
+  tokens into the file's **AgentShip** variable collection — creating the
+  collection and missing variables, updating existing ones by name
+  (`color/background`, `font/family`, `font/file/bold`, `spacing/base`,
+  `radius/base`, …). Requires `FIGMA_ACCESS_TOKEN` with file-variables write
+  access; Figma's variables-write REST API may require an Enterprise plan.
+  Failures report the API status — file-based export above always works.
 
 ## Doop variant boards
 

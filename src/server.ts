@@ -20,6 +20,7 @@ import { registerMonitor } from './tools/monitor.js';
 import { registerOpenReview } from './tools/open_review.js';
 import { registerPreflight } from './tools/preflight.js';
 import { registerRecordCreativePick } from './tools/record_creative_pick.js';
+import { registerPushDesignTokens } from './tools/push_design_tokens.js';
 import { registerRecordReviewDecision } from './tools/record_review_decision.js';
 import { registerRenderFeatureGraphic } from './tools/render_feature_graphic.js';
 import { registerRenderScreenshots } from './tools/render_screenshots.js';
@@ -58,6 +59,7 @@ export function createServer(): McpServer {
   registerOpenReview(server);
   registerRecordReviewDecision(server);
   registerRecordCreativePick(server);
+  registerPushDesignTokens(server);
   registerSubmit(server);
   registerMonitor(server);
   registerVerify(server);
