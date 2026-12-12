@@ -80,7 +80,13 @@ export async function writeLaunchKit(input: {
     throw new LaunchKitRefusal(input.manifest.id, input.manifest.stage);
   }
   const identity = readIdentity(input.manifest.project);
-  const copied = planCopies(input.manifest.assets, input.manifest.captures ?? []);
+  const picks = input.manifest.creativePicks;
+  const kitAssets = picks
+    ? input.manifest.assets.filter(
+        (asset) => !asset.variant || picks[`${asset.slot}:${asset.locale}`] === asset.variant,
+      )
+    : input.manifest.assets;
+  const copied = planCopies(kitAssets, input.manifest.captures ?? []);
   const sources = copied.map((item) => ({
     ...item,
     source: resolveInside(input.packetDirectory, item.packetPath),

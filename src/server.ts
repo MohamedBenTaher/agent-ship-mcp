@@ -16,6 +16,7 @@ import { registerMapStoreDifferences } from './tools/map_store_differences.js';
 import { registerMonitor } from './tools/monitor.js';
 import { registerOpenReview } from './tools/open_review.js';
 import { registerPreflight } from './tools/preflight.js';
+import { registerRecordCreativePick } from './tools/record_creative_pick.js';
 import { registerRecordReviewDecision } from './tools/record_review_decision.js';
 import { registerRenderFeatureGraphic } from './tools/render_feature_graphic.js';
 import { registerRenderScreenshots } from './tools/render_screenshots.js';
@@ -53,6 +54,7 @@ export function createServer(): McpServer {
   registerSealPacket(server);
   registerOpenReview(server);
   registerRecordReviewDecision(server);
+  registerRecordCreativePick(server);
   registerSubmit(server);
   registerMonitor(server);
   registerVerify(server);

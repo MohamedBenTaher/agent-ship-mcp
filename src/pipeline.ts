@@ -667,6 +667,29 @@ function reportNextSteps(input: {
   return steps;
 }
 
+export async function runRecordCreativePick(input: {
+  projectRoot: string;
+  slot: 'apple.product_page_header' | 'apple.search_results';
+  locale: string;
+  variant: 'a' | 'b';
+}): Promise<{ slot: string; locale: string; variant: string; picks: Record<string, string> }> {
+  const project = await requireProject(input.projectRoot);
+  const key = projectKey(project.root);
+  const assets = loadWork<Asset[]>(key, 'assets') ?? [];
+  const exists = assets.some(
+    (asset) => asset.slot === input.slot && asset.locale === input.locale && asset.variant === input.variant,
+  );
+  if (!exists) {
+    throw new Error(
+      `No variant ${input.variant} for ${input.slot} (${input.locale}) in the current render. Run render_screenshots first.`,
+    );
+  }
+  const picks = { ...(loadWork<Record<string, string>>(key, 'creativePicks') ?? {}) };
+  picks[`${input.slot}:${input.locale}`] = input.variant;
+  saveWork(key, 'creativePicks', picks);
+  return { slot: input.slot, locale: input.locale, variant: input.variant, picks };
+}
+
 export async function runSeal(input: {
   projectRoot: string;
   stores: Store[];
@@ -707,6 +730,10 @@ export async function runSeal(input: {
       privacyAnswers?.encryptionInTransit ?? parent?.privacy.security.encryptionInTransit,
     deletionMechanism:
       privacyAnswers?.deletionMechanism ?? parent?.privacy.security.deletionMechanism,
+    creativePicks: {
+      ...(parent?.creativePicks ?? {}),
+      ...(loadWork<Record<string, string>>(key, 'creativePicks') ?? {}),
+    },
     confirmCopy: input.confirmCopy,
     confirmPrivacy: input.confirmPrivacy,
     requiresLogin: input.requiresLogin,

@@ -169,10 +169,28 @@ describe('export_launch_kit', () => {
     const pngs = result.files.filter((file) => file.includes(`${path.sep}before-after${path.sep}`));
     const sourcePngs = pngs.filter((file) => path.basename(file).includes('-source.'));
     const renderedPngs = pngs.filter((file) => !path.basename(file).includes('-source.'));
-    assert.equal(renderedPngs.length, sealed.manifest.assets.length);
+    const expectedRendered = sealed.manifest.assets.filter(
+      (asset) =>
+        !asset.variant ||
+        sealed.manifest?.creativePicks?.[`${asset.slot}:${asset.locale}`] === asset.variant,
+    ).length;
+    assert.equal(renderedPngs.length, expectedRendered);
+    assert.ok(
+      sealed.manifest.assets.some((asset) => asset.variant === 'b'),
+      'packet should carry both creative variants',
+    );
+    assert.equal(
+      pngs.some((file) => path.basename(file).includes('apple-product_page_header')),
+      true,
+    );
     assert.equal(
       sourcePngs.length,
-      sealed.manifest.assets.filter((asset) => asset.captureIds.length > 0).length,
+      sealed.manifest.assets.filter(
+        (asset) =>
+          asset.captureIds.length > 0 &&
+          (!asset.variant ||
+            sealed.manifest?.creativePicks?.[`${asset.slot}:${asset.locale}`] === asset.variant),
+      ).length,
     );
     const listed = sealed.manifest.captures?.find((capture) => capture.id === 'list');
     assert.ok(listed);

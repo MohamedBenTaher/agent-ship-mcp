@@ -158,6 +158,17 @@ export async function renderScreenshots(input: {
   return { assets, findings };
 }
 
+function alternateLayout(
+  layout: 'split' | 'stacked' | 'immersive',
+  slot: 'apple.product_page_header' | 'apple.search_results',
+): 'split' | 'stacked' | 'immersive' {
+  // Wide headers read best immersive; the 3:2 search creative alternates to stacked.
+  if (slot === 'apple.product_page_header') {
+    return layout === 'immersive' ? 'split' : 'immersive';
+  }
+  return layout === 'split' ? 'stacked' : 'split';
+}
+
 /**
  * Apple Creative Assets (product page header + Search results) for iOS targets.
  * A single first-hand UI capture and the first authored caption per locale
@@ -227,66 +238,80 @@ async function renderAppleCreativeAssets(
         file: 'apple-search-results',
       },
     ];
+    const category = appCategory(`${project.identity.displayName} ${project.description ?? ''}`);
+    const preset = categoryStyle(category, project.design);
     for (const placement of placements) {
-      const tree = creativeTree({
-        tokens: project.design,
-        category: appCategory(`${project.identity.displayName} ${project.description ?? ''}`),
-        sceneIndex: 0,
-        width: placement.size[0],
-        height: placement.size[1],
-        safe: placement.safe,
-        headline: caption.headline,
-        subhead: caption.subhead,
-        brandName: project.identity.displayName,
-        logoSrc,
-        screenSrc,
-        screenWidth: sourceWidth,
-        screenHeight: sourceHeight,
-        weights,
-      });
-      const svg = await satori(tree, {
-        width: placement.size[0],
-        height: placement.size[1],
-        fonts,
-      });
-      const raster = new Resvg(svg, {
-        fitTo: { mode: 'width', value: placement.size[0] },
-        background: 'rgba(0, 0, 0, 0)',
-      }).render();
-      const foreground = await sharp(raster.asPng())
-        .resize(placement.size[0], placement.size[1], { fit: 'fill' })
-        .png()
-        .toBuffer();
-      const base = await backgroundLayer(
-        project.design,
-        placement.size[0],
-        placement.size[1],
-        sceneFor(project.design, 0).background,
-      );
-      const { data, info } = await sharp(base)
-        .composite([{ input: foreground, blend: 'over' }])
-        .flatten({ background: project.design.color.background })
-        .removeAlpha()
-        .raw()
-        .toBuffer({ resolveWithObject: true });
-      const encoded = await encodeScreenshotPng(data, {
-        width: info.width,
-        height: info.height,
-        channels: asChannels(info.channels),
-      });
-      const destination = path.join(outputDir, `${placement.file}-${locale}.png`);
-      writeFileSync(destination, encoded);
-      assets.push({
-        slot: placement.slot,
-        locale,
-        path: destination,
-        sha256: sha256(encoded),
-        width: info.width,
-        height: info.height,
-        format: 'png',
-        hasAlpha: false,
-        captureIds: [capture.id],
-      });
+      const variants: Array<{ name: 'a' | 'b'; layout: typeof preset.layout }> = [
+        { name: 'a', layout: preset.layout },
+        { name: 'b', layout: alternateLayout(preset.layout, placement.slot) },
+      ];
+      for (const variant of variants) {
+        const tree = creativeTree({
+          tokens: project.design,
+          category,
+          layout: variant.layout,
+          sceneIndex: 0,
+          width: placement.size[0],
+          height: placement.size[1],
+          safe: placement.safe,
+          headline: caption.headline,
+          subhead: caption.subhead,
+          brandName: project.identity.displayName,
+          logoSrc,
+          screenSrc,
+          screenWidth: sourceWidth,
+          screenHeight: sourceHeight,
+          weights,
+        });
+        const svg = await satori(tree, {
+          width: placement.size[0],
+          height: placement.size[1],
+          fonts,
+        });
+        const raster = new Resvg(svg, {
+          fitTo: { mode: 'width', value: placement.size[0] },
+          background: 'rgba(0, 0, 0, 0)',
+        }).render();
+        const foreground = await sharp(raster.asPng())
+          .resize(placement.size[0], placement.size[1], { fit: 'fill' })
+          .png()
+          .toBuffer();
+        const base = await backgroundLayer(
+          project.design,
+          placement.size[0],
+          placement.size[1],
+          sceneFor(project.design, 0).background,
+        );
+        const { data, info } = await sharp(base)
+          .composite([{ input: foreground, blend: 'over' }])
+          .flatten({ background: project.design.color.background })
+          .removeAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        const encoded = await encodeScreenshotPng(data, {
+          width: info.width,
+          height: info.height,
+          channels: asChannels(info.channels),
+        });
+        const destination = path.join(
+          outputDir,
+          `${placement.file}-${locale}-variant-${variant.name}.png`,
+        );
+        writeFileSync(destination, encoded);
+        assets.push({
+          slot: placement.slot,
+          locale,
+          path: destination,
+          sha256: sha256(encoded),
+          width: info.width,
+          height: info.height,
+          format: 'png',
+          hasAlpha: false,
+          captureIds: [capture.id],
+          variant: variant.name,
+          variantLabel: `${variant.layout} · ${preset.motif}`,
+        });
+      }
     }
   }
   return assets;

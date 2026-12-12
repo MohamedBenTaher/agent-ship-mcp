@@ -158,6 +158,10 @@ export type Asset = {
   captureIds: string[];
   /** Set when the user confirmed this asset reuses another locale's caption. */
   captionSharedFrom?: string;
+  /** Creative-asset variant: 'a' is the category preset, 'b' the alternate layout. */
+  variant?: 'a' | 'b';
+  /** Human label for the variant, e.g. 'split · ledger'. */
+  variantLabel?: string;
 };
 
 /** A source capture copied into the packet. `path` is relative to the packet directory. */
@@ -254,6 +258,8 @@ export type PacketManifest = {
   assets: Asset[];
   /** Source screenshots, hashed. Absent on packets sealed before captures were stored. */
   captures?: PacketCapture[];
+  /** Picked creative variant per slot:locale, e.g. 'apple.product_page_header:en-US' -> 'b'. */
+  creativePicks?: Record<string, string>;
   review?: PacketReview;
   policyAnswers?: PolicyAnswers;
   consoleChecklist: ConsoleChecklistItem[];

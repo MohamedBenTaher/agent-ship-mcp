@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import sharp from 'sharp';
@@ -356,5 +356,52 @@ describe('blocker guidance coverage', () => {
       byId.get('apple.privacy_policy_url.missing')?.snippet?.text ?? '',
       /privacyPolicyUrl/,
     );
+  });
+});
+
+describe('creative variant review page', () => {
+  it('badges variants, marks the pick, and offers copyable pick calls', async () => {
+    const packet = manifest();
+    packet.creativePicks = { 'apple.product_page_header:en-US': 'b' };
+    packet.assets.push(
+      {
+        slot: 'apple.product_page_header',
+        locale: 'en-US',
+        path: 'assets/apple-product_page_header-en-US-a.png',
+        sha256: 'aaa',
+        width: 3840,
+        height: 1646,
+        format: 'png',
+        hasAlpha: false,
+        captureIds: ['list'],
+        variant: 'a',
+        variantLabel: 'split · coral',
+      },
+      {
+        slot: 'apple.product_page_header',
+        locale: 'en-US',
+        path: 'assets/apple-product_page_header-en-US-b.png',
+        sha256: 'bbb',
+        width: 3840,
+        height: 1646,
+        format: 'png',
+        hasAlpha: false,
+        captureIds: ['list'],
+        variant: 'b',
+        variantLabel: 'stacked · coral',
+      },
+    );
+    const dir = packetDir(packet.id);
+    mkdirSync(path.join(dir, 'assets'), { recursive: true });
+    for (const asset of packet.assets) {
+      writeFileSync(path.join(dir, asset.path), 'png');
+    }
+    const html = renderReviewPage(packet, dir);
+    assert.match(html, /Variant A · split · coral/);
+    assert.match(html, /Variant B · stacked · coral/);
+    assert.match(html, /badge verified">Picked</);
+    assert.match(html, /record_creative_pick/);
+    assert.match(html, /Pick variant B/);
+    assert.match(html, /download="billy-product-page-header-en-us-\d+-variant-b\.png"/);
   });
 });

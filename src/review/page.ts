@@ -584,7 +584,7 @@ function renderStore(
     );
     parts.push(fieldTable(fields, specs, tableId, ids));
     parts.push('<h5>Screenshots</h5>');
-    parts.push(assetStrip(manifest, store, locale, packetDirectory, names));
+    parts.push(assetStrip(manifest, store, locale, packetDirectory, names, ids));
     parts.push('</section>');
   }
   parts.push('</section>');
@@ -668,6 +668,7 @@ function assetStrip(
   locale: string,
   packetDirectory: string,
   names: Map<Asset, string>,
+  ids: Ids,
 ): string {
   const assets = manifest.assets.filter(
     (asset) => asset.locale === locale && slotsFor(store).includes(asset.slot),
@@ -685,10 +686,37 @@ function assetStrip(
     parts.push(
       `<div class="slot-group"><h6>${escapeHtml(slotLabel(slot))} <span class="meta">${group.length} · ${first?.width}×${first?.height}</span></h6>`,
     );
+    if (slot === 'apple.product_page_header' || slot === 'apple.search_results') {
+      const variants = [...new Set(group.map((asset) => asset.variant).filter(Boolean))];
+      if (variants.length > 1) {
+        const picked = manifest.creativePicks?.[`${slot}:${locale}`];
+        const lines = variants
+          .map((variant) => {
+            const id = ids.next('pick');
+            const call = JSON.stringify({
+              tool: 'record_creative_pick',
+              arguments: { slot, locale, variant },
+            });
+            return `<div class="codeline"><code id="${id}">${escapeHtml(call)}</code>${copyButton(`#${id}`, `Pick variant ${String(variant).toUpperCase()}`)}</div>`;
+          })
+          .join('');
+        parts.push(
+          `<p class="meta">Two art directions were rendered. Pick one with your agent, then re-seal${picked ? ` — currently picked: <strong>${escapeHtml(picked.toUpperCase())}</strong>` : ''}:</p>${lines}`,
+        );
+      }
+    }
     parts.push(
       `<div class="strip ${figureClass(slot)}-strip">${group
         .map((asset) =>
-          assetFigure(asset, packetDirectory, `${store}-${locale}`, names.get(asset) ?? ''),
+          assetFigure(
+            asset,
+            packetDirectory,
+            `${store}-${locale}`,
+            names.get(asset) ?? '',
+            asset.variant
+              ? manifest.creativePicks?.[`${asset.slot}:${asset.locale}`] === asset.variant
+              : false,
+          ),
         )
         .join('')}</div></div>`,
     );
@@ -701,6 +729,7 @@ function assetFigure(
   packetDirectory: string,
   gallery: string,
   downloadName: string,
+  picked = false,
 ): string {
   const relative = safeRelative(asset.path);
   const file = relative ? path.resolve(packetDirectory, relative) : undefined;
@@ -714,6 +743,9 @@ function assetFigure(
   const caption = [
     `<figcaption>`,
     `<div class="fig-title">${escapeHtml(slotLabel(asset.slot))} · ${escapeHtml(asset.locale)}</div>`,
+    asset.variant
+      ? `<div class="meta"><span class="badge variant">Variant ${asset.variant.toUpperCase()}${asset.variantLabel ? ` · ${escapeHtml(asset.variantLabel)}` : ''}</span>${picked ? ' <span class="badge verified">Picked</span>' : ''}</div>`
+      : '',
     `<div class="meta">${asset.width}×${asset.height} · ${escapeHtml(asset.format)} · ${alpha}</div>`,
     asset.captionSharedFrom
       ? `<div class="meta">Caption shared from ${escapeHtml(asset.captionSharedFrom)}</div>`
@@ -742,7 +774,7 @@ function downloadNames(manifest: PacketManifest): Map<Asset, string> {
     const extension = asset.format === 'jpeg' ? 'jpg' : 'png';
     names.set(
       asset,
-      `${app}-${slotFolder(asset.slot)}-${slug(asset.locale)}${single ? '' : `-${index}`}.${extension}`,
+      `${app}-${slotFolder(asset.slot)}-${slug(asset.locale)}${single ? '' : `-${index}`}${asset.variant ? `-variant-${asset.variant}` : ''}.${extension}`,
     );
   }
   return names;
@@ -1460,6 +1492,7 @@ details.fold > summary h4 { display: inline; }
 textarea, pre { width: 100%; background: #faf8f4; border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: .82rem/1.45 var(--mono); white-space: pre-wrap; }
 textarea { min-height: 8.5rem; resize: vertical; }
 .badge { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: .72rem; font-weight: 750; }
+.badge.variant { background: #e8efff; color: #1d4ed8; }
 .badge.verified { background: var(--good-bg); color: #14532a; }
 .badge.unverified { background: #fde7c7; color: #6b2c0c; }
 .badge.unmapped { background: #f8d0d0; color: #6b1515; }

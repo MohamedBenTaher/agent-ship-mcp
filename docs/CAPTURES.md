@@ -178,6 +178,8 @@ For iOS targets, `render_screenshots` also generates the two Creative Assets tha
 - `apple.product_page_header`: **3840×1646**, 21:9, PNG. The safe area is **1646×661** at `(1097, 493)`.
 - `apple.search_results`: **3840×2560**, 3:2, PNG (Apple accepts 1920×1280 to 3840×2560). The safe area is **2168×1030** at `(836, 765)`.
 
+Each placement is rendered in **two variants**: `a` uses the category preset layout, `b` uses the alternate grammar (split ↔ stacked). Variants are labelled in the review page (`Variant A · split · ledger`); pick one with `record_creative_pick`, then re-seal — the pick is recorded in the packet as `creativePicks` and the Launch Kit exports only the picked images. Default pick is `a`.
+
 Both reuse the first authored caption and first UI capture per locale. The brand lockup, benefit headline, `*highlighted*` word, subhead, and device are all placed **inside the safe area**; decorative background art may extend into the auxiliary area. Apple's [Creative Assets specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/creative-assets-specifications) are recorded in `docs/requirements/snapshot.yaml`. Use the product page preview in App Store Connect to confirm the result before submitting.
 
 ### Category-informed art direction

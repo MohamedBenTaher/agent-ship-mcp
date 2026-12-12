@@ -92,10 +92,12 @@ never a live fetch during rendering.
 
 ## Recommended path
 
-**Phase 1 — Variants + feedback (now).**
-Render 2–3 art-directed variants per hero slot (category preset × layout
-grammar), show them in the review page, record the human pick in the packet.
-This lifts taste immediately and creates the preference dataset Phase 3 needs.
+**Phase 1 — Variants + feedback (implemented).**
+Each Apple creative slot renders two variants (preset layout = A, alternate
+layout = B). The review page badges them and offers copyable
+`record_creative_pick` calls; the pick is sealed into `creativePicks` and the
+Launch Kit exports only the picked variant. This lifts taste immediately and
+creates the preference dataset Phase 3 needs.
 
 **Phase 2 — Agent-side design critique (next).**
 Document and support the workflow: client agent uses its design skills/MCPs

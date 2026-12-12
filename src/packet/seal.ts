@@ -58,7 +58,32 @@ export type SealInput = {
   practices?: DataPractice[];
   encryptionInTransit?: boolean;
   deletionMechanism?: boolean;
+  /** Picked creative variant per slot:locale (record_creative_pick). */
+  creativePicks?: Record<string, string>;
 };
+
+/** Picked variant per creative slot:locale; defaults to variant 'a' when present. */
+function resolveCreativePicks(
+  assets: Asset[],
+  requested: Record<string, string> | undefined,
+): Record<string, string> {
+  const picks: Record<string, string> = {};
+  const groups = new Map<string, string[]>();
+  for (const asset of assets) {
+    if (!asset.variant || (asset.slot !== 'apple.product_page_header' && asset.slot !== 'apple.search_results')) {
+      continue;
+    }
+    const key = `${asset.slot}:${asset.locale}`;
+    const list = groups.get(key) ?? [];
+    list.push(asset.variant);
+    groups.set(key, list);
+  }
+  for (const [key, variants] of groups) {
+    const wanted = requested?.[key];
+    picks[key] = wanted && variants.includes(wanted) ? wanted : variants.includes('a') ? 'a' : (variants.sort()[0] ?? 'a');
+  }
+  return picks;
+}
 
 export async function sealPacket(input: SealInput): Promise<{
   manifest: PacketManifest;
@@ -108,6 +133,7 @@ export async function sealPacket(input: SealInput): Promise<{
     ...asset,
     path: `assets/${asset.slot.replace('.', '-')}-${asset.locale}-${asset.sha256.slice(0, 8)}.png`,
   }));
+  const creativePicks = resolveCreativePicks(assets, input.creativePicks);
   const preparedCaptures = prepareCaptures(input.captures ?? []);
   const manifestWithoutHash: PacketManifest = {
     id: '',
@@ -130,6 +156,7 @@ export async function sealPacket(input: SealInput): Promise<{
       path: capture.path,
       sha256: capture.sha256,
     })),
+    ...(Object.keys(creativePicks).length > 0 ? { creativePicks } : {}),
     review: packetReview(input.reviewContact, input.demoAccount?.username),
     ...(policyAnswers ? { policyAnswers } : {}),
     consoleChecklist: buildConsoleChecklist(input.stores, policyAnswers),

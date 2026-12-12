@@ -28,6 +28,7 @@ const EXPECTED_TOOLS = [
   'monitor',
   'open_review',
   'preflight',
+  'record_creative_pick',
   'record_review_decision',
   'render_feature_graphic',
   'render_screenshots',

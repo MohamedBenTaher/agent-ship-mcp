@@ -1,5 +1,5 @@
 import type { DesignTokens } from '../domain.js';
-import { type AppCategory, categoryStyle } from './category.js';
+import { type AppCategory, type CategoryStyle, categoryStyle } from './category.js';
 import { contrast, fitHeadlineSize, type SatoriNode, sceneFor, stripEmphasis } from './story.js';
 
 type Segment = { text: string; emphasis: boolean };
@@ -9,6 +9,8 @@ export type CreativeWeights = { headline: number; body: number };
 export type CreativeInput = {
   tokens: DesignTokens;
   category?: AppCategory;
+  /** Layout override for variants; defaults to the category preset. */
+  layout?: CategoryStyle['layout'];
   sceneIndex: number;
   width: number;
   height: number;
@@ -39,9 +41,9 @@ export function creativeTree(input: CreativeInput): SatoriNode {
   const gap = Math.round(safe.width * 0.05);
   const ink = contrast(scene.text, style.to) >= 4.5 ? scene.text : onDark(style.to);
 
-  const layout = style.layout;
+  const layout = input.layout ?? style.layout;
   const deviceHeight = Math.round(
-    safe.height * (layout === 'stacked' ? 0.52 : layout === 'immersive' ? 0.98 : 0.95),
+    safe.height * (layout === 'stacked' ? 0.62 : layout === 'immersive' ? 0.98 : 0.95),
   );
   const sourceW = input.screenWidth ?? 9;
   const sourceH = input.screenHeight ?? 19.5;
@@ -191,7 +193,7 @@ export function creativeTree(input: CreativeInput): SatoriNode {
         style: {
           display: 'flex',
           flexDirection: 'column',
-          flexGrow: 1,
+          flexGrow: layout === 'stacked' ? 0 : 1,
           minWidth: 0,
         },
         children: copyChildren,
