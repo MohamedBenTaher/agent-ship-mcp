@@ -56,6 +56,50 @@ After publish, the same bin is:
 
 `npx -y agentship-mcp` installs that published package. It is not on the registry yet.
 
+## Any MCP client, not one harness
+
+AgentShip is a plain stdio MCP server. It has **no harness SDK, no OpenCode,
+Cursor, Claude or Codex dependency** — its only protocol dependency is
+`@modelcontextprotocol/server`, and its tools use standard MCP features only
+(tools, server instructions, structured results). Anything that speaks MCP
+stdio can run it:
+
+| Client | How to register |
+| --- | --- |
+| Cursor | `.cursor/mcp.json` → `mcpServers.agentship` |
+| Claude Code | `claude mcp add agentship -- npx -y agentship-mcp` (or the JSON below) |
+| OpenCode | `mcp.servers.agentship` in `opencode.jsonc` |
+| Codex | `codex mcp add agentship -- npx -y agentship-mcp` |
+| VS Code / Copilot | `.vscode/mcp.json` → `servers.agentship` |
+| Claude Desktop | `claude_desktop_config.json` → `mcpServers.agentship` |
+| Any other stdio client | command `npx -y agentship-mcp` (or `node /path/to/dist/index.js`) |
+
+The portable spec is the same everywhere:
+
+```json
+{
+  "mcpServers": {
+    "agentship": {
+      "command": "npx",
+      "args": ["-y", "agentship-mcp"]
+    }
+  }
+}
+```
+
+Notes that matter across harnesses:
+
+- **Project root:** pass `projectRoot` per call, set `AGENTSHIP_PROJECT_ROOT`,
+  or start the client in the app repo. No harness-specific working-directory
+  assumption is baked in.
+- **Server instructions** are sent during `initialize`; a client that does not
+  display them still works, but the agent won't be told to ask for store keys
+  or walk the action plan — those are also returned in tool results.
+- **Design-editor integrations** are harness-neutral too: token bridges are
+  files/HTTP in the server; Doop/Paper/OpenPencil are separate MCP servers
+  your client connects to alongside AgentShip.
+- **No hosted state:** everything is local (`AGENTSHIP_HOME`), so switching
+  harnesses mid-project keeps the same work store and packets.
 ## Try it on your app first
 
 If you have an app that already builds, get a first-pass report before wiring the MCP client:

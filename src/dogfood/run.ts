@@ -340,7 +340,7 @@ function nextStepsFor(report: DogfoodReport): string[] {
     steps.push(`Supply store facts: ${supply.join(', ')}.`);
   }
   steps.push(
-    'Then run the MCP flow in Cursor / Claude Code from the app repo: detect_project → extract_design → preflight → render screenshots → build_metadata → map_store_differences → seal_packet → open_review → record_review_decision.',
+    'Then run the MCP flow in your MCP client from the app repo: detect_project → extract_design → preflight → render screenshots → build_metadata → map_store_differences → seal_packet → open_review → record_review_decision.',
     'Before submitting, run verify on the sealed packet (recorded fixtures or a live read with AGENTSHIP_ALLOW_LIVE_READ=1).',
   );
   return steps;

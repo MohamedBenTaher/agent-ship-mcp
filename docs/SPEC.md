@@ -8,7 +8,7 @@ Normative numbers live in [requirements/snapshot.yaml](requirements/snapshot.yam
 
 AgentShipMCP takes one React Native or Flutter app that already builds and submits it to the App Store, Google Play, or both. It prepares the packet, blocks on store-breaking gaps, submits what the store APIs accept, and watches until the version is approved, rejected, or stuck on a step only a human can do.
 
-The user is a developer in Cursor or Claude Code. The tool is a local MCP server. v1 has no signup and no hosted service.
+The user is a developer in any MCP-capable client (Cursor, Claude Code, OpenCode, Codex, VS Code, …). The tool is a local MCP server over stdio. v1 has no signup, no hosted service and no harness-specific SDK.
 
 ## Pipeline
 

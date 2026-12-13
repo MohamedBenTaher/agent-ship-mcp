@@ -17,7 +17,7 @@
 npm run build
 npm pack --dry-run          # inspect the tarball
 npm publish                 # publishes agentship-mcp@<version>
-npx -y agentship-mcp --help # or configure it in Cursor / Claude Code and list tools
+npx -y agentship-mcp --help # or register it in any MCP client (Cursor, Claude Code, OpenCode, Codex, VS Code) and list tools
 ```
 
 CI never publishes. Publishing is a manual owner action.

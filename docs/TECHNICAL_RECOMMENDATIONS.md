@@ -6,7 +6,7 @@ This is the architecture to implement, not a survey of options. Where a later sc
 
 ## Stack
 
-TypeScript, end to end. ESM only. One package, `agentship-mcp`, launched over stdio by Cursor or Claude Code. The MCP SDK's own first-server guide, fetched 2026-10-18, requires Node 20 or newer. Use the current Node LTS at package-create time, and record it in the package engines field.
+TypeScript, end to end. ESM only. One package, `agentship-mcp`, launched over stdio by any MCP client (Cursor, Claude Code, OpenCode, Codex, VS Code) — the server depends only on the standard MCP protocol. The MCP SDK's own first-server guide, fetched 2026-10-18, requires Node 20 or newer. Use the current Node LTS at package-create time, and record it in the package engines field.
 
 ```json
 {
@@ -48,7 +48,7 @@ Out of v1, named so they are not "temporarily" added: Next.js, Postgres, Drizzle
 
 ```mermaid
 flowchart LR
-  host[Cursor or Claude Code]
+  host[any MCP client]
   mcp[agentship stdio MCP]
   adapters[Framework adapters]
   render[Satori, resvg, sharp]

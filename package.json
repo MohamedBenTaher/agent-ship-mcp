@@ -1,6 +1,6 @@
 {
   "name": "agentship-mcp",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Local MCP server that prepares a React Native or Flutter app for App Store and Google Play submission.",
   "type": "module",
   "license": "MIT",

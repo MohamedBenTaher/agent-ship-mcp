@@ -79,10 +79,11 @@ not a URL:
 
 1. Install/open **Paper Desktop** (the MCP server starts with the app).
 2. Open the **MCP panel** (top-right callout, or right panel with nothing
-   selected) and click **Add to OpenCode** — one-click local config.
-   Manual fallback: copy the Paper CLI path from the panel and use it as the
-   server command with argument `mcp`.
-3. Restart OpenCode; Paper tools then appear alongside AgentShip.
+   selected) and click **Add to {your agent}** — Paper offers one-click local
+   config for Claude, Codex, Cursor, OpenCode, Antigravity, Copilot and VS Code.
+   Manual fallback for any other client: copy the Paper CLI path from the panel
+   and use it as the server command with argument `mcp`.
+3. Restart your agent; Paper tools then appear alongside AgentShip.
 
 AgentShip side: `export_variant_board` also writes `board.html` (self-contained
 HTML with relative images per variant) — Paper files are HTML/CSS, so import
@@ -96,10 +97,11 @@ OpenPencil is an open-source, Figma-compatible editor working on native
 `.fig` files, with a CLI (`openpencil export design.fig -f png|jpg|tailwind-jsx`)
 and an MCP server (`@open-pencil/mcp`, stdio).
 
-- **Connected in OpenCode:** the MCP server is installed globally
-  (`@open-pencil/mcp`) and registered in `~/.config/opencode/opencode.jsonc`
-  (absolute Node path, like AgentShip). Its tools read/edit documents open in
-  the editor and inspect `.fig` structure/tokens.
+- **Connect from any MCP client:** install `@open-pencil/mcp` globally and
+  register its stdio entry (`node .../dist/stdio.mjs`, absolute path) in your
+  harness's MCP config — the same way AgentShip is registered. Its tools
+  read/edit documents open in the editor and inspect `.fig` structure/tokens.
+  (Wired in OpenCode here, but nothing about it is OpenCode-specific.)
 - **Workflow:** export the variant board (`export_variant_board`), assemble
   frames from the board images + `design-tokens.json` in OpenPencil, export
   screens at 2x for review, pick back through `record_creative_pick`.

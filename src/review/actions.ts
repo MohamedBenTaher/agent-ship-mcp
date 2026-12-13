@@ -401,7 +401,7 @@ const GUIDANCE: Record<string, Guidance> = {
     title: 'Point AgentShip at the app root',
     steps: [
       'The configured project root does not exist or is not an app directory.',
-      'Start OpenCode from the app directory, or set AGENTSHIP_PROJECT_ROOT in the MCP server env to the app folder.',
+      'Start your MCP client from the app directory, or set AGENTSHIP_PROJECT_ROOT in the MCP server env to the app folder.',
       'Ask your agent to re-run detect_project.',
     ],
     tool: { name: 'detect_project' },
