@@ -330,7 +330,7 @@ function brandRow(
 
 /**
  * Where the device sits, so the caller can paint a raster drop shadow under it.
- * resvg 2.6 panics on satori's box-shadow filter, so the shadow is not in the tree.
+ * The shadow is painted as a raster layer outside the tree (kept renderer-agnostic).
  */
 export function deviceRect(
   canvasWidth: number,

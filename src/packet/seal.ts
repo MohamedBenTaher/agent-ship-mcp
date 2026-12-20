@@ -613,8 +613,7 @@ function packageVersion(): string {
 function rendererVersions(): PacketManifest['renderer'] {
   return {
     sharp: versionFromEntry('sharp'),
-    satori: versionFromEntry('satori'),
-    resvg: versionFromEntry('@resvg/resvg-js'),
+    takumi: versionFromEntry('@takumi-rs/core'),
   };
 }
 

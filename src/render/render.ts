@@ -1,7 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { Resvg } from '@resvg/resvg-js';
-import satori from 'satori';
 import sharp from 'sharp';
 import {
   type Asset,
@@ -18,6 +16,7 @@ import { loadSnapshot, pair } from '../snapshot.js';
 import { appCategory, categoryStyle } from './category.js';
 import { creativeTree } from './creative.js';
 import { containedSize, featureGraphicBox } from './layout.js';
+import { renderTakumi } from './takumi.js';
 import {
   contrast,
   deviceRect,
@@ -263,19 +262,11 @@ async function renderAppleCreativeAssets(
           screenHeight: sourceHeight,
           weights,
         });
-        const svg = await satori(tree, {
+        const foreground = await renderTakumi(tree, {
           width: placement.size[0],
           height: placement.size[1],
           fonts,
         });
-        const raster = new Resvg(svg, {
-          fitTo: { mode: 'width', value: placement.size[0] },
-          background: 'rgba(0, 0, 0, 0)',
-        }).render();
-        const foreground = await sharp(raster.asPng())
-          .resize(placement.size[0], placement.size[1], { fit: 'fill' })
-          .png()
-          .toBuffer();
         const base = await backgroundLayer(
           project.design,
           placement.size[0],
@@ -431,16 +422,12 @@ async function renderFramed(input: {
   const tree = input.feature
     ? await featureTree(input, weights)
     : await screenshotTree(input, weights);
-  const svg = await satori(tree.node, { width: input.width, height: input.height, fonts });
+  const foreground = await renderTakumi(tree.node, {
+    width: input.width,
+    height: input.height,
+    fonts,
+  });
   const findings = tree.findings;
-  const raster = new Resvg(svg, {
-    fitTo: { mode: 'width', value: input.width },
-    background: 'rgba(0, 0, 0, 0)',
-  }).render();
-  const foreground = await sharp(raster.asPng())
-    .resize(input.width, input.height, { fit: 'fill' })
-    .png()
-    .toBuffer();
   const base = await backgroundLayer(
     input.tokens,
     input.width,

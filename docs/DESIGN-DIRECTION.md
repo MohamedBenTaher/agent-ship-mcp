@@ -10,7 +10,7 @@ The renderer is a deterministic template system:
 - App design tokens (colors, real font files, logo) are extracted from the project.
 - Category presets (finance, travel, productivity, health, food, education,
   games, utility) choose the field gradient and motif.
-- Satori/resvg/sharp compose the real UI capture, one highlighted benefit line,
+- Takumi/sharp compose the real UI capture, one highlighted benefit line,
   brand lockup and device frame inside store safe areas.
 - Agent-facing guidance (taste, story, capture state, captions, Apple Asset
   Best Practices) shapes what the client agent chooses before rendering.

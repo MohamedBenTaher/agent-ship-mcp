@@ -22,14 +22,14 @@
   },
   "sha256ByPlatform": {
     "linux-x64": {
-      "apple.iphone": "bd2833339c3c7b6a4c049424696d465cd8c2036801e967d8a418356737fe3c27",
-      "play.phone": "0575f79d7de716debe7206e3c5d1589621f24860be89526c966442ef6cdd2e7d",
-      "play.feature_graphic": "16bec19792f4c1e9b1ab50883e15c99024c76f70f6849b858f52af18415d2249"
+      "apple.iphone": "2f62d7d93814b1acedb61903655461455fc88828fa7526860f6f8dc5ff1a8cc6",
+      "play.phone": "93d80c57fd878394d85955e09b77be6a59ab1e4be6e7f0075856c42856b1194e",
+      "play.feature_graphic": "4e7f6933d0f506c7bb6d4b299d189ac09ecd98c8af528ef34afe873c5518bcca"
     },
     "darwin-arm64": {
-      "apple.iphone": "bd2833339c3c7b6a4c049424696d465cd8c2036801e967d8a418356737fe3c27",
-      "play.phone": "b74b549ef50a642048286a190651bcffdcbfaaab6fcc753fb7abd7ed625b65f8",
-      "play.feature_graphic": "16bec19792f4c1e9b1ab50883e15c99024c76f70f6849b858f52af18415d2249"
+      "apple.iphone": "d0107dfba6d1076fc7c2602b78a8ffe28c2c9810dbc6e4b890aa8b60a8a8eee2",
+      "play.phone": "050663989f13c2d00e8e10a23b31d66088ec677a9a3c8dc2da595a8a3c04135f",
+      "play.feature_graphic": "c5c2cd3f875fe84d118471e442933fce6552fa89e7ebfcdd503e9242ed92d1a4"
     }
   }
 }

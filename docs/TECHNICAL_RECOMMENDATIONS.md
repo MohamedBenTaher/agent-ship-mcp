@@ -36,7 +36,7 @@ Other runtime libraries:
 | Apple JWT | `node:crypto`, ES256 | Matches Apple's documented JWT shape. No JWT library. |
 | Play auth | `node:crypto`, RS256 service-account JWT, scope `https://www.googleapis.com/auth/androidpublisher` | The signed assertion is exchanged at Google's token endpoint. `google-auth-library` and `jose` are not dependencies. |
 | Image resize and flatten | `sharp` | Pixel-accurate output, alpha removal, hashes of the encoded file. |
-| Layout | `satori` → SVG, then `@resvg/resvg-js` → PNG | Layout from tokens and real font files. Sharp then flattens and sets the final dimensions. |
+| Layout | `@takumi-rs/core` → PNG | Layout from tokens and real font files. Sharp then flattens and sets the final dimensions. |
 | Local database | `node:sqlite` `DatabaseSync` | Node 22.13+ ships it. On 22.14 it still prints `ExperimentalWarning`, which the bin disables. |
 | Secrets | environment paths | `AGENTSHIP_APPLE_*` and `AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH`. The AES-256-GCM vault in [DECISIONS.md](../DECISIONS.md) is not built. See [V1_STATUS.md](V1_STATUS.md). |
 
@@ -51,7 +51,7 @@ flowchart LR
   host[any MCP client]
   mcp[agentship stdio MCP]
   adapters[Framework adapters]
-  render[Satori, resvg, sharp]
+  render[Takumi, sharp]
   stores[Store adapters]
   db[(SQLite)]
   disk[Packet files]
@@ -335,21 +335,20 @@ Until that milestone, `ManualStep` is the output. There is no browser code in th
 tokens + caption + capture
         │
         ▼
-     satori (SVG, explicit font files)
+     takumi (PNG, explicit font files)
         │
         ▼
-     resvg (raster at the target pixel size)
         │
         ▼
      sharp (flatten onto background, strip alpha for screenshot slots,
             assert width × height, encode PNG or JPEG, sha256)
 ```
 
-The Play icon skips satori. Sharp only inspects it: dimensions, 32-bit PNG, alpha present, byte length ≤ 1048576.
+The Play icon skips Takumi. Sharp only inspects it: dimensions, 32-bit PNG, alpha present, byte length ≤ 1048576.
 
 Determinism:
 
-- Satori and resvg versions are pinned and written into the packet.
+- Takumi and sharp versions are pinned and written into the packet.
 - Fonts are the extracted files or the one bundled OFL face. No system font fallback, because machines differ.
 - No network during render.
 - PNG encoding uses sharp's default zlib settings pinned by the sharp version. The golden test compares hashes, not perceptual distance.
@@ -539,7 +538,7 @@ Translator output never includes the sentence that the next submission will be a
 
 Canonical manifest: JSON, UTF-8, keys sorted recursively, no whitespace. `packetId = sha256(manifest without id)`.
 
-Renderer reproducibility: the golden test in the render milestone. A packet records `snapshotVersion`, `toolVersion`, and the sharp, satori, and resvg versions. Rendering from the packet's hashed inputs with those versions is the definition of "the same submission".
+Renderer reproducibility: the golden test in the render milestone. A packet records `snapshotVersion`, `toolVersion`, and the sharp and Takumi versions. Rendering from the packet's hashed inputs with those versions is the definition of "the same submission".
 
 Submit idempotency:
 

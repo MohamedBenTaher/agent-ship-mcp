@@ -249,7 +249,7 @@ export type PacketManifest = {
   createdAt: string;
   snapshotVersion: string;
   toolVersion: string;
-  renderer: { sharp: string; satori: string; resvg: string };
+  renderer: { sharp: string; takumi: string };
   project: Record<string, unknown>;
   stores: Store[];
   locales: string[];

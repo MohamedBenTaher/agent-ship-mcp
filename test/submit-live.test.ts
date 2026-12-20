@@ -1113,7 +1113,7 @@ function saveReadyPacket(): PacketManifest {
     createdAt: '2026-10-20T00:00:00.000Z',
     snapshotVersion: '2026-10-18.1',
     toolVersion: 'test',
-    renderer: { sharp: '0', satori: '0', resvg: '0' },
+    renderer: { sharp: '0', takumi: '0' },
     project: {
       identity: {
         version: '1.4.0',

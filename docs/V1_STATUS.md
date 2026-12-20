@@ -8,7 +8,7 @@ Snapshot `2026-10-18.1` is still the only source of sizes, limits, and enums. Pi
 
 `detect_project` → `extract_design` → `preflight` → `render_screenshots` → `render_feature_graphic` → `build_metadata` → `map_store_differences` → `seal_packet` → `open_review` → `record_review_decision` → `submit` (dry-run by default; a live write only after the approval gate and credentials) → `monitor` / `get_packet` / `explain_store_error` / `rescue` → `export_launch_kit`.
 
-Both React Native and Flutter adapters write the same `Project`. Fixtures live in `fixtures/`. Rendering is satori, then `@resvg/resvg-js`, then sharp. That is the stack in the technical recommendations. It was not swapped.
+Both React Native and Flutter adapters write the same `Project`. Fixtures live in `fixtures/`. Rendering is `@takumi-rs/core` (Takumi native bindings), then sharp. It replaced satori/resvg for better CSS/typography coverage and speed while staying browser-free and deterministic.
 
 ## Tools
 

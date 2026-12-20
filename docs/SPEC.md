@@ -365,7 +365,7 @@ type Packet = {
   createdAt: string; // ISO-8601
   snapshotVersion: string;
   toolVersion: string;
-  renderer: { sharp: string; satori: string; resvg: string };
+  renderer: { sharp: string; takumi: string };
   project: Project; // paths replaced by hashes; no absolute machine paths
   stores: Array<"apple" | "google">;
   locales: string[];
