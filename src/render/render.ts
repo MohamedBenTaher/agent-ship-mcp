@@ -42,6 +42,43 @@ export type CaptureInput = {
 };
 export type CaptionInput = { locale: string; captureId: string; headline: string; subhead: string };
 
+export function screenshotSlots(
+  project: Project,
+  stores: Store[],
+): Array<{ slot: AssetSlot; size: [number, number] }> {
+  const snapshot = loadSnapshot();
+  const slots: Array<{ slot: AssetSlot; size: [number, number] }> = [];
+  if (stores.includes('apple') && project.platforms.includes('ios')) {
+    slots.push({
+      slot: 'apple.iphone',
+      size: pair(snapshot.implementation_choices.apple_iphone_screenshot_px, 'apple iphone'),
+    });
+    if (project.identity.ios?.supportsIpad === true) {
+      slots.push({
+        slot: 'apple.ipad',
+        size: pair(snapshot.implementation_choices.apple_ipad_screenshot_px, 'apple ipad'),
+      });
+    }
+  }
+  if (stores.includes('google') && project.platforms.includes('android')) {
+    slots.push(
+      {
+        slot: 'play.phone',
+        size: pair(snapshot.implementation_choices.play_phone_screenshot_px, 'play phone'),
+      },
+      {
+        slot: 'play.tablet7',
+        size: pair(snapshot.implementation_choices.play_tablet7_screenshot_px, 'play tablet 7'),
+      },
+      {
+        slot: 'play.tablet10',
+        size: pair(snapshot.implementation_choices.play_tablet10_screenshot_px, 'play tablet 10'),
+      },
+    );
+  }
+  return slots;
+}
+
 export async function renderScreenshots(input: {
   project: Project;
   stores: Store[];
@@ -62,35 +99,7 @@ export async function renderScreenshots(input: {
     input.captions,
     input.outputDir,
   );
-  const slots: Array<{ slot: AssetSlot; size: [number, number] }> = [];
-  if (input.stores.includes('apple') && input.project.platforms.includes('ios')) {
-    slots.push({
-      slot: 'apple.iphone',
-      size: pair(snapshot.implementation_choices.apple_iphone_screenshot_px, 'apple iphone'),
-    });
-    if (input.project.identity.ios?.supportsIpad === true) {
-      slots.push({
-        slot: 'apple.ipad',
-        size: pair(snapshot.implementation_choices.apple_ipad_screenshot_px, 'apple ipad'),
-      });
-    }
-  }
-  if (input.stores.includes('google') && input.project.platforms.includes('android')) {
-    slots.push(
-      {
-        slot: 'play.phone',
-        size: pair(snapshot.implementation_choices.play_phone_screenshot_px, 'play phone'),
-      },
-      {
-        slot: 'play.tablet7',
-        size: pair(snapshot.implementation_choices.play_tablet7_screenshot_px, 'play tablet 7'),
-      },
-      {
-        slot: 'play.tablet10',
-        size: pair(snapshot.implementation_choices.play_tablet10_screenshot_px, 'play tablet 10'),
-      },
-    );
-  }
+  const slots = screenshotSlots(input.project, input.stores);
   const pending: Array<Promise<{ asset: Asset; findings: Finding[] }>> = [];
   let scene = 0;
   for (const capture of input.captures) {

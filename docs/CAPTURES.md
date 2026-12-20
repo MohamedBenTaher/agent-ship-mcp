@@ -193,6 +193,28 @@ Requirements:
 - Chromium rendering is stable for the same browser and OS, and the rendered PNG hash is recorded in the packet; it is not guaranteed byte-identical across browser versions or platforms. Use the default vector backend when you need committed golden hashes, and keep `backend: "html"` for hero sets you review visually.
 - Apple Creative Assets (`apple.product_page_header`, `apple.search_results`) and the HTML backend currently render through the vector path; only store screenshots and the Play feature graphic switch with `backend`.
 
+### Agent-authored panels (`panelHtmlPath`)
+
+For art-directed slides — aso-shots style DNA, spill cards, hand-built compositions — pass `panelHtmlPath` to `render_screenshots` instead of `backend: "html"`. The file lives in the app repo (path relative to the project root) and declares one `.panel` element per slide:
+
+```html
+<div class="panel" data-slot="apple.iphone" data-locale="en-US" data-capture="01-balances">
+  <!-- any HTML/CSS: local fonts + captures via relative paths or data URIs -->
+</div>
+```
+
+Contract:
+
+- `data-slot` is the AgentShip slot: `apple.iphone` (1206×2622), `apple.ipad` (2064×2752), `play.phone` (1080×1920), `play.tablet7` (1200×1920), or `play.tablet10` (1600×2560). Panels for slots not in the current `stores` request are ignored, so one HTML file can cover both stores and all tablets.
+- `data-locale` defaults to the project's primary locale. Only locales in `locales` (or the primary locale) are rendered.
+- `data-capture` is optional; when present it is recorded on the asset.
+- Author each `.panel` at its slot's exact aspect ratio. The exporter screenshots the element at the device scale needed to hit the store pixel size. If the ratio drifts by more than 0.5%, it warns (`asset.panel.ratio`) and centre-crops to fit.
+- Local relative captures and fonts are allowed. Network requests are blocked and reported (`asset.panel.network_blocked`); embed remote assets as data URIs or local files.
+- Only the slots present in the HTML are replaced on the work asset list; other assets (icons, Apple Creative Assets, feature graphic) are kept. Run the default render first if those do not exist yet.
+- Chromium rasterisation can differ by a pixel between runs, so panels are not golden-hash tested byte-for-byte; each rendered PNG is hashed into the packet.
+
+`render_html_panels` is not a separate tool — pass `panelHtmlPath` to `render_screenshots` with `stores` (and optional `locales`); captures and captions are ignored for that call.
+
 ### Category-informed art direction
 
 The creative renderer infers the app category from the project name/description and applies a category style preset rather than one generic orange field:

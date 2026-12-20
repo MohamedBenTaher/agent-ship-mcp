@@ -156,6 +156,50 @@ describe('screenshot studio', () => {
     }
   });
 
+  it('exports agent-authored .panel HTML into slots', async (t) => {
+    if (!findChromium()) {
+      return t.skip('No Chromium/Chrome binary installed');
+    }
+    const root = await stageFixture('react-native-basic');
+    dirs.push(root);
+    const captures = await mkdtemp(path.join(tmpdir(), 'captures-panel-'));
+    dirs.push(captures);
+    const capturePath = path.join(root, 'one.png');
+    await writeCapture(capturePath, 900, 1600);
+    writeFileSync(
+      path.join(root, 'panels.html'),
+      `<!doctype html><html><head><meta charset="utf-8"><style>
+      body{margin:0;background:#222}
+      .panel{position:relative;width:402px;height:874px;overflow:hidden;background:linear-gradient(135deg,#ef6a32,#b23a12);font-family:sans-serif;color:#fff}
+      .panel h1{position:absolute;left:36px;top:60px;font-size:56px;margin:0}
+      .panel img{position:absolute;left:60px;top:240px;width:282px;border-radius:28px}
+      </style></head><body>
+      <div class="panel" data-slot="apple.iphone" data-locale="en-US" data-capture="list">
+        <h1>The shared list</h1><img src="one.png" alt="">
+      </div></body></html>`,
+    );
+    await detectProject(root);
+    const render = () =>
+      runRenderScreenshots({
+        projectRoot: root,
+        stores: ['apple'],
+        panelHtmlPath: 'panels.html',
+        locales: ['en-US'],
+      });
+    const first = await render();
+    assert.equal(first.findings.filter((f) => f.severity === 'blocker').length, 0);
+    const phone = first.assets.find((asset) => asset.slot === 'apple.iphone');
+    assert.ok(phone, 'expected an apple.iphone asset');
+    assert.deepEqual([phone.width, phone.height], [1206, 2622]);
+    assert.deepEqual(phone.captureIds, ['list']);
+    const meta = await sharp(phone.path).metadata();
+    assert.equal(meta.hasAlpha, false);
+    const second = await render();
+    const again = second.assets.find((asset) => asset.slot === 'apple.iphone');
+    assert.ok(again, 'second render should produce an apple.iphone asset');
+    assert.deepEqual([again.width, again.height], [1206, 2622]);
+  });
+
   it('emits an iPad screenshot only when the project supports iPad', async () => {
     const snapshot = loadSnapshot();
     const ipadSize = pair(snapshot.implementation_choices.apple_ipad_screenshot_px, 'ipad');

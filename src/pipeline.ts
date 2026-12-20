@@ -56,11 +56,13 @@ import { generatePrivacyPolicy } from './privacy/policy.js';
 import { projectPrivacy } from './privacy/project.js';
 import { appRenderedDir } from './project/paths.js';
 import { discover, missingIdentity, projectKey, readProject } from './project/read.js';
+import { renderHtmlPanels } from './render/html-panels.js';
 import {
   type CaptionInput,
   type CaptureInput,
   renderFeatureGraphic,
   renderScreenshots,
+  screenshotSlots,
 } from './render/render.js';
 import { dedupe, groupFindings, normalizeFindings } from './report/groups.js';
 import { type ReportExtras, renderReportHtml } from './report/html.js';
@@ -175,9 +177,27 @@ export async function runRenderScreenshots(input: {
   /** Target locales: expand to captures/captions in each covered language. */
   locales?: string[];
   backend?: 'vector' | 'html';
+  /** Agent-authored HTML with .panel elements; overrides composed rendering. */
+  panelHtmlPath?: string;
 }): Promise<{ assets: Asset[]; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
   const key = projectKey(project.root);
+  if (input.panelHtmlPath) {
+    const locales = input.locales?.length ? input.locales : [project.locales[0] ?? 'en-US'];
+    const rendered = await renderHtmlPanels({
+      htmlPath: path.resolve(project.root, input.panelHtmlPath),
+      slots: screenshotSlots(project, input.stores),
+      locales,
+      defaultLocale: project.locales[0] ?? 'en-US',
+      outputDir: path.join(workDir(key), 'rendered'),
+    });
+    const published = publishRendered(project, rendered.assets);
+    const previous = loadWork<Asset[]>(key, 'assets') ?? [];
+    const replaced = new Set(published.map((asset) => `${asset.slot}|${asset.locale}`));
+    const kept = previous.filter((asset) => !replaced.has(`${asset.slot}|${asset.locale}`));
+    saveWork(key, 'assets', [...kept, ...published]);
+    return { assets: published, findings: rendered.findings };
+  }
   const captures = input.captures?.length ? input.captures : storedCaptures(key);
   if (captures.length === 0) {
     throw new Error(

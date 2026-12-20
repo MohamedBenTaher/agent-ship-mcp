@@ -25,6 +25,12 @@ export function registerRenderScreenshots(server: McpServer): void {
           .describe(
             'vector (default, Takumi, deterministic) or html (Chromium/Playwright, richer CSS; needs playwright-core + Chrome/Chromium)',
           ),
+        panelHtmlPath: z
+          .string()
+          .optional()
+          .describe(
+            'Path to an agent-authored HTML file (relative to project root) with .panel elements, e.g. aso-shots style. Each .panel has data-slot="apple.iphone" (or play.phone, apple.ipad, play.tablet7, play.tablet10), optional data-locale, optional data-capture. Rendered at store pixel size via Chromium; needs Chrome/Chromium.',
+          ),
         captures: z
           .array(
             z.object({
@@ -58,6 +64,7 @@ export function registerRenderScreenshots(server: McpServer): void {
           captions: input.captions,
           locales: input.locales,
           backend: input.backend,
+          panelHtmlPath: input.panelHtmlPath,
         }),
       ),
   );
