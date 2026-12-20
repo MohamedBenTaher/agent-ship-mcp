@@ -182,6 +182,17 @@ Each placement is rendered in **two variants**: `a` uses the category preset lay
 
 Both reuse the first authored caption and first UI capture per locale. The brand lockup, benefit headline, `*highlighted*` word, subhead, and device are all placed **inside the safe area**; decorative background art may extend into the auxiliary area. Apple's [Creative Assets specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/creative-assets-specifications) are recorded in `docs/requirements/snapshot.yaml`. Use the product page preview in App Store Connect to confirm the result before submitting.
 
+## Premium HTML backend
+
+`render_screenshots` and `render_feature_graphic` accept `backend: "html"`. The default (`vector`) composes with Takumi and sharp: fast, local, byte-reproducible, no browser. The HTML backend writes the slide as a self-contained HTML/CSS document (fonts and capture embedded as data URIs) and screenshots it in headless Chromium, so it can use full CSS: layered gradients, device bezel, depth shadows, clipped callout chips, and accent-highlighted headline words. It is the way to get aso-shots-style store creatives without leaving AgentShip.
+
+Requirements:
+
+- `playwright-core` is an optional dependency and ships with `npm install`. It does not download a browser.
+- A Chrome/Chromium binary is needed. AgentShip discovers Playwright's cached browsers, system Chrome, Chromium, and Edge; set `AGENTSHIP_CHROMIUM_PATH` to use another binary. `npx playwright install chromium` installs one if none is present.
+- Chromium rendering is stable for the same browser and OS, and the rendered PNG hash is recorded in the packet; it is not guaranteed byte-identical across browser versions or platforms. Use the default vector backend when you need committed golden hashes, and keep `backend: "html"` for hero sets you review visually.
+- Apple Creative Assets (`apple.product_page_header`, `apple.search_results`) and the HTML backend currently render through the vector path; only store screenshots and the Play feature graphic switch with `backend`.
+
 ### Category-informed art direction
 
 The creative renderer infers the app category from the project name/description and applies a category style preset rather than one generic orange field:

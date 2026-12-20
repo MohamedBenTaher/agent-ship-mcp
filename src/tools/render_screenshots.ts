@@ -11,7 +11,7 @@ export function registerRenderScreenshots(server: McpServer): void {
   server.registerTool(
     'render_screenshots',
     {
-      description: `Render store screenshots at the snapshot pixel sizes from captures and design tokens. Captures and captions default to the last capture_screenshots run and the screen map. Pass captions explicitly: defaults are placeholders. Capture order is slide order. Pass locales to render every covered language: each locale uses its own captures when present (name files with the locale, e.g. fr-FR/home.png), otherwise the primary capture with your translated caption for that locale; locales with neither are skipped with a finding. ${TASTE_GUIDANCE} ${CAPTION_GUIDANCE}`,
+      description: `Render store screenshots at the snapshot pixel sizes from captures and design tokens. Captures and captions default to the last capture_screenshots run and the screen map. Pass captions explicitly: defaults are placeholders. Capture order is slide order. Pass locales to render every covered language: each locale uses its own captures when present (name files with the locale, e.g. fr-FR/home.png), otherwise the primary capture with your translated caption for that locale; locales with neither are skipped with a finding. Pass backend: "html" for the optional Chromium CSS renderer (richer shadows, bezels and callout chips; needs Chrome/Chromium), or keep the default vector backend for byte-reproducible output. ${TASTE_GUIDANCE} ${CAPTION_GUIDANCE}`,
       inputSchema: z.object({
         projectRoot: z.string().optional(),
         stores: z.array(storeSchema),
@@ -19,6 +19,12 @@ export function registerRenderScreenshots(server: McpServer): void {
           .array(z.string())
           .optional()
           .describe('Target locales to expand captures/captions across (e.g. ["en-US","fr-FR"])'),
+        backend: z
+          .enum(['vector', 'html'])
+          .optional()
+          .describe(
+            'vector (default, Takumi, deterministic) or html (Chromium/Playwright, richer CSS; needs playwright-core + Chrome/Chromium)',
+          ),
         captures: z
           .array(
             z.object({
@@ -51,6 +57,7 @@ export function registerRenderScreenshots(server: McpServer): void {
           captures: input.captures,
           captions: input.captions,
           locales: input.locales,
+          backend: input.backend,
         }),
       ),
   );

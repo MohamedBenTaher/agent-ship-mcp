@@ -25,6 +25,12 @@ export function registerRenderFeatureGraphic(server: McpServer): void {
             }),
           )
           .optional(),
+        backend: z
+          .enum(['vector', 'html'])
+          .optional()
+          .describe(
+            'vector (default, Takumi, deterministic) or html (Chromium/Playwright, richer CSS; needs Chrome/Chromium)',
+          ),
       }),
     },
     async (input) =>

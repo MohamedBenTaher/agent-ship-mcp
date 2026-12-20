@@ -15,8 +15,8 @@ import { assetPolicyHits } from '../metadata/limits.js';
 import { loadSnapshot, pair } from '../snapshot.js';
 import { appCategory, categoryStyle } from './category.js';
 import { creativeTree } from './creative.js';
+import { renderHtmlFramed } from './html-shots.js';
 import { containedSize, featureGraphicBox } from './layout.js';
-import { renderTakumi } from './takumi.js';
 import {
   contrast,
   deviceRect,
@@ -27,6 +27,7 @@ import {
   storyTree,
   stripEmphasis,
 } from './story.js';
+import { renderTakumi } from './takumi.js';
 
 const MAX_CAPTURE_SCALE = 1.5;
 const PNG_PALETTE_LIMIT = 256;
@@ -47,6 +48,7 @@ export async function renderScreenshots(input: {
   captures: CaptureInput[];
   captions: CaptionInput[];
   outputDir: string;
+  backend?: 'vector' | 'html';
 }): Promise<{ assets: Asset[]; findings: Finding[] }> {
   const snapshot = loadSnapshot();
   const findings: Finding[] = [];
@@ -124,6 +126,7 @@ export async function renderScreenshots(input: {
           slot: slot.slot,
           size: slot.size,
           outputDir: input.outputDir,
+          backend: input.backend,
         }),
       );
     }
@@ -316,6 +319,7 @@ async function renderSlot(input: {
   slot: AssetSlot;
   size: [number, number];
   outputDir: string;
+  backend?: 'vector' | 'html';
 }): Promise<{ asset: Asset; findings: Finding[] }> {
   const rendered = await renderFramed({
     tokens: input.project.design,
@@ -330,6 +334,7 @@ async function renderSlot(input: {
     width: input.size[0],
     height: input.size[1],
     feature: false,
+    backend: input.backend,
     output: path.join(
       input.outputDir,
       `${input.slot.replace('.', '-')}-${input.capture.locale}-${input.capture.id}.png`,
@@ -361,6 +366,7 @@ export async function renderFeatureGraphic(input: {
   headline: string;
   subhead?: string;
   outputDir: string;
+  backend?: 'vector' | 'html';
 }): Promise<{ asset?: Asset; findings: Finding[] }> {
   const snapshot = loadSnapshot();
   const [width, height] = pair(snapshot.google_play.feature_graphic.px, 'feature graphic');
@@ -374,6 +380,7 @@ export async function renderFeatureGraphic(input: {
     width,
     height,
     feature: true,
+    backend: input.backend,
     output,
   });
   const asset: Asset = {
@@ -400,6 +407,7 @@ async function renderFramed(input: {
   width: number;
   height: number;
   feature: boolean;
+  backend?: 'vector' | 'html';
   category?: import('./category.js').AppCategory;
   output: string;
 }): Promise<{
@@ -411,6 +419,21 @@ async function renderFramed(input: {
 }> {
   if (input.tokens.font.files.length === 0) {
     throw new Error('Design tokens have no font file');
+  }
+  if (input.backend === 'html') {
+    return renderHtmlFramed({
+      tokens: input.tokens,
+      capturePath: input.capturePath,
+      headline: input.headline,
+      subhead: input.subhead,
+      width: input.width,
+      height: input.height,
+      feature: input.feature,
+      scene: input.scene,
+      brandName: input.brandName,
+      category: input.category,
+      output: input.output,
+    });
   }
   const weights = fontWeights(input.tokens);
   const fonts = input.tokens.font.files.map((file) => ({

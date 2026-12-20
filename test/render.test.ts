@@ -11,6 +11,7 @@ import {
   runRenderFeature,
   runRenderScreenshots,
 } from '../src/pipeline.js';
+import { findChromium } from '../src/render/html-shots.js';
 import { featureGraphicBox } from '../src/render/layout.js';
 import { loadSnapshot, pair } from '../src/snapshot.js';
 import { cleanup, stageFixture, useHome, writeCapture } from './helpers.js';
@@ -104,6 +105,55 @@ describe('screenshot studio', () => {
     }
     const expected = golden.sha256ByPlatform?.[platformKey] ?? golden.sha256;
     assert.deepEqual(first.hashes, expected);
+  });
+
+  it('renders the html Chromium backend when a browser is available', async (t) => {
+    if (!findChromium()) {
+      return t.skip('No Chromium/Chrome binary installed');
+    }
+    const root = await stageFixture('react-native-basic');
+    dirs.push(root);
+    const captures = await mkdtemp(path.join(tmpdir(), 'captures-html-'));
+    dirs.push(captures);
+    const capturePath = path.join(captures, 'one.png');
+    await writeCapture(capturePath, 900, 1600);
+    await detectProject(root);
+    const render = () =>
+      runRenderScreenshots({
+        projectRoot: root,
+        stores: ['apple'],
+        backend: 'html',
+        captures: [{ id: 'list', path: capturePath, locale: 'en-US' }],
+        captions: [
+          {
+            captureId: 'list',
+            locale: 'en-US',
+            headline: 'The shared *list*',
+            subhead: 'What the household needs',
+          },
+        ],
+      });
+    const first = await render();
+    const phone = first.assets.find((asset) => asset.slot === 'apple.iphone');
+    assert.ok(phone, 'expected an apple.iphone asset');
+    assert.deepEqual([phone.width, phone.height], [1206, 2622]);
+    const meta = await sharp(phone.path).metadata();
+    assert.equal(meta.hasAlpha, false);
+    const second = await render();
+    const again = second.assets.find((asset) => asset.slot === 'apple.iphone');
+    assert.equal(again?.sha256, phone.sha256, 'html render should be stable on this machine');
+
+    const feature = await runRenderFeature({
+      projectRoot: root,
+      locale: 'en-US',
+      headline: 'The shared *list*',
+      subhead: 'What the household needs',
+      backend: 'html',
+    });
+    const cover = feature.assets.find((asset) => asset.slot === 'play.feature_graphic');
+    if (cover) {
+      assert.deepEqual([cover.width, cover.height], [1024, 500]);
+    }
   });
 
   it('emits an iPad screenshot only when the project supports iPad', async () => {

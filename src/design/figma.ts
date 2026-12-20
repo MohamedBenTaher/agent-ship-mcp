@@ -108,7 +108,11 @@ type VarSpec = { name: string; resolvedType: 'COLOR' | 'STRING' | 'FLOAT'; value
 
 function variableSpecs(tokens: DesignTokens, projectRoot: string): VarSpec[] {
   const specs: VarSpec[] = (Object.entries(tokens.color) as Array<[string, string]>).map(
-    ([name, hex]) => ({ name: `color/${name}`, resolvedType: 'COLOR' as const, value: hexToRgb(hex) }),
+    ([name, hex]) => ({
+      name: `color/${name}`,
+      resolvedType: 'COLOR' as const,
+      value: hexToRgb(hex),
+    }),
   );
   specs.push({ name: 'font/family', resolvedType: 'STRING', value: tokens.font.family });
   for (const file of tokens.font.files) {
@@ -140,13 +144,15 @@ function readExisting(payload: unknown): ExistingFigma {
     { name?: unknown; variableCollectionId?: unknown }
   >;
   const entry = Object.entries(collections).find(
-    ([, collection]) => typeof collection?.name === 'string' && collection.name.toLowerCase() === 'agentship',
+    ([, collection]) =>
+      typeof collection?.name === 'string' && collection.name.toLowerCase() === 'agentship',
   );
   if (!entry) {
     return { variableIdsByName: new Map() };
   }
   const [collectionId, collection] = entry;
-  const modeId = typeof collection.defaultModeId === 'string' ? collection.defaultModeId : undefined;
+  const modeId =
+    typeof collection.defaultModeId === 'string' ? collection.defaultModeId : undefined;
   const variableIdsByName = new Map<string, string>();
   for (const [id, variable] of Object.entries(variables)) {
     if (variable?.variableCollectionId === collectionId && typeof variable.name === 'string') {
@@ -212,7 +218,12 @@ export function buildFigmaPushPayload(
       },
     ];
     body.variableModes = [
-      { action: 'CREATE', variableCollectionId: collectionClientId, modeId: modeClientId, name: 'Default' },
+      {
+        action: 'CREATE',
+        variableCollectionId: collectionClientId,
+        modeId: modeClientId,
+        name: 'Default',
+      },
     ];
   }
   return { body, collectionId, modeId, created, updated };
@@ -247,7 +258,11 @@ export async function pushFigmaTokens(input: {
     try {
       const body = (await response.json()) as { err?: unknown; message?: unknown };
       const text =
-        typeof body?.err === 'string' ? body.err : typeof body?.message === 'string' ? body.message : '';
+        typeof body?.err === 'string'
+          ? body.err
+          : typeof body?.message === 'string'
+            ? body.message
+            : '';
       detail = text ? `: ${text.slice(0, 200)}` : '';
     } catch {
       detail = '';

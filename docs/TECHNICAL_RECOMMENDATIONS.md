@@ -37,12 +37,13 @@ Other runtime libraries:
 | Play auth | `node:crypto`, RS256 service-account JWT, scope `https://www.googleapis.com/auth/androidpublisher` | The signed assertion is exchanged at Google's token endpoint. `google-auth-library` and `jose` are not dependencies. |
 | Image resize and flatten | `sharp` | Pixel-accurate output, alpha removal, hashes of the encoded file. |
 | Layout | `@takumi-rs/core` → PNG | Layout from tokens and real font files. Sharp then flattens and sets the final dimensions. |
+| Premium layout (optional) | `playwright-core` → headless Chromium | `backend: "html"` renders a self-contained HTML/CSS slide for richer typography, shadows, and callout chips. Opt-in; needs a Chrome/Chromium binary. Not used by default. |
 | Local database | `node:sqlite` `DatabaseSync` | Node 22.13+ ships it. On 22.14 it still prints `ExperimentalWarning`, which the bin disables. |
 | Secrets | environment paths | `AGENTSHIP_APPLE_*` and `AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH`. The AES-256-GCM vault in [DECISIONS.md](../DECISIONS.md) is not built. See [V1_STATUS.md](V1_STATUS.md). |
 
-Playwright is not a dependency of v1. See [Console fallback](#console-fallback).
+`playwright-core` is an optional dependency, and a browser is never required for the default renderer. The HTML backend is opt-in and fails with a clear message when no Chrome/Chromium binary is installed. See [Console fallback](#console-fallback).
 
-Out of v1, named so they are not "temporarily" added: Next.js, Postgres, Drizzle, BullMQ, Redis, a browser, a font CDN, an LLM SDK inside the server. Copy drafting is the host agent's job, using the tool's grounding rules. The server checks limits and sources. It does not call a model.
+Out of the default path, named so they are not "temporarily" added: Next.js, Postgres, Drizzle, BullMQ, Redis, a required browser, a font CDN, an LLM SDK inside the server. Copy drafting is the host agent's job, using the tool's grounding rules. The server checks limits and sources. It does not call a model.
 
 ## Process shape
 

@@ -174,6 +174,7 @@ export async function runRenderScreenshots(input: {
   captions?: CaptionInput[];
   /** Target locales: expand to captures/captions in each covered language. */
   locales?: string[];
+  backend?: 'vector' | 'html';
 }): Promise<{ assets: Asset[]; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
   const key = projectKey(project.root);
@@ -194,6 +195,7 @@ export async function runRenderScreenshots(input: {
     : defaultCaptions(project, expanded.captures);
   const rendered = await renderScreenshots({
     stores: input.stores,
+    backend: input.backend,
     captures: expanded.captures,
     captions,
     project,
@@ -374,6 +376,7 @@ export async function runRenderFeature(input: {
   /** Render one feature graphic per locale (each needs its own translated copy). */
   locales?: string[];
   captions?: Array<{ locale: string; headline: string; subhead?: string }>;
+  backend?: 'vector' | 'html';
 }): Promise<{ asset?: Asset; assets: Asset[]; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
   const key = projectKey(project.root);
@@ -397,6 +400,7 @@ export async function runRenderFeature(input: {
       headline: target.headline,
       subhead: target.subhead,
       project,
+      backend: input.backend,
       outputDir: path.join(workDir(key), 'rendered'),
     });
     findings.push(...rendered.findings);
@@ -794,7 +798,13 @@ export async function runPushDesignTokensToFigma(input: {
 export async function runExportVariantBoard(input: {
   projectRoot: string;
   packetId?: string;
-}): Promise<{ dir: string; boardPath: string; boardHtmlPath: string; frames: number; packetId?: string }> {
+}): Promise<{
+  dir: string;
+  boardPath: string;
+  boardHtmlPath: string;
+  frames: number;
+  packetId?: string;
+}> {
   const project = await requireProject(input.projectRoot);
   const key = projectKey(project.root);
   let assets: Asset[];
