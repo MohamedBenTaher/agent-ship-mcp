@@ -37,7 +37,7 @@ Other runtime libraries:
 | Play auth | `node:crypto`, RS256 service-account JWT, scope `https://www.googleapis.com/auth/androidpublisher` | The signed assertion is exchanged at Google's token endpoint. `google-auth-library` and `jose` are not dependencies. |
 | Image resize and flatten | `sharp` | Pixel-accurate output, alpha removal, hashes of the encoded file. |
 | Layout | `@takumi-rs/core` → PNG | Layout from tokens and real font files. Sharp then flattens and sets the final dimensions. |
-| Premium layout (optional) | `playwright-core` → headless Chromium | `backend: "html"` renders a self-contained HTML/CSS slide; `panelHtmlPath` exports agent-authored `.panel` HTML (aso-shots style compositions) at store pixel sizes. Opt-in; needs a Chrome/Chromium binary. Not used by default. |
+| Premium layout (optional) | `playwright-core` → headless Chromium | `backend: "html"` renders a self-contained HTML/CSS slide; `panelHtmlPath` exports agent-authored `.panel` HTML at store pixel sizes for store screenshots, Apple Creative Assets and the Play feature graphic. Opt-in; needs a Chrome/Chromium binary. Not used by default. |
 | Local database | `node:sqlite` `DatabaseSync` | Node 22.13+ ships it. On 22.14 it still prints `ExperimentalWarning`, which the bin disables. |
 | Secrets | environment paths | `AGENTSHIP_APPLE_*` and `AGENTSHIP_PLAY_SERVICE_ACCOUNT_PATH`. The AES-256-GCM vault in [DECISIONS.md](../DECISIONS.md) is not built. See [V1_STATUS.md](V1_STATUS.md). |
 

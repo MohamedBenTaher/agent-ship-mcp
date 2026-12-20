@@ -14,19 +14,27 @@ import { findChromium } from './html-shots.js';
 
 export type SlotTarget = { slot: AssetSlot; size: [number, number] };
 
-const KNOWN_SCREENSHOT_SLOTS: AssetSlot[] = [
+const KNOWN_PANEL_SLOTS: AssetSlot[] = [
   'apple.iphone',
   'apple.ipad',
   'play.phone',
   'play.tablet7',
   'play.tablet10',
+  'apple.product_page_header',
+  'apple.search_results',
+  'play.feature_graphic',
 ];
+
+/** Slots that carry creative variants a/b instead of a single image per locale. */
+const CREATIVE_SLOTS = new Set<AssetSlot>(['apple.product_page_header', 'apple.search_results']);
 
 type PanelMeta = {
   index: number;
   slot: string | null;
   locale: string | null;
   capture: string | null;
+  variant: string | null;
+  label: string | null;
   width: number;
   height: number;
 };
@@ -36,6 +44,8 @@ type SelectedPanel = {
   target: SlotTarget;
   locale: string;
   output: string;
+  variant?: 'a' | 'b';
+  variantLabel?: string;
 };
 
 function findingStoreForSlot(slot: string): FindingStore {
@@ -51,10 +61,14 @@ function findingStoreForSlot(slot: string): FindingStore {
  *   data-slot="apple.iphone"   (required when the request covers several slots)
  *   data-locale="en-US"        (defaults to the project's primary locale)
  *   data-capture="01-home"     (optional; recorded on the asset)
+ *   data-variant="a"|"b"       (creative slots only; defaults to a then b in DOM order)
+ *   data-label="..."           (creative slots only; human label on the variant)
  *
  * Panels are rendered at their authored CSS size and captured at the device
  * scale needed to hit the real store pixel size. Local relative assets and
  * fonts are allowed; network requests are blocked so rendering stays offline.
+ * Missing panels only warn for non-optional slots; optional slots (creative
+ * assets, feature graphic) are replaced when present and kept otherwise.
  */
 export async function renderHtmlPanels(input: {
   htmlPath: string;
@@ -62,6 +76,7 @@ export async function renderHtmlPanels(input: {
   locales: string[];
   defaultLocale: string;
   outputDir: string;
+  optionalSlots?: AssetSlot[];
 }): Promise<{ assets: Asset[]; findings: Finding[] }> {
   if (!existsSync(input.htmlPath)) {
     throw new Error(`Panel HTML not found: ${input.htmlPath}`);
@@ -146,6 +161,8 @@ export async function renderHtmlPanels(input: {
             slot: el.getAttribute('data-slot'),
             locale: el.getAttribute('data-locale'),
             capture: el.getAttribute('data-capture'),
+            variant: el.getAttribute('data-variant'),
+            label: el.getAttribute('data-label'),
             width: rect.width,
             height: rect.height,
           };
@@ -160,6 +177,7 @@ export async function renderHtmlPanels(input: {
     const findings: Finding[] = [];
     const selected: SelectedPanel[] = [];
     const counts = new Map<string, number>();
+    const usedVariants = new Set<string>();
     for (const meta of measured.panels as PanelMeta[]) {
       const label = `Panel ${meta.index + 1}`;
       if (
@@ -202,7 +220,7 @@ export async function renderHtmlPanels(input: {
       }
       const target = input.slots.find((item) => item.slot === requestedSlot);
       if (!target) {
-        if (!KNOWN_SCREENSHOT_SLOTS.includes(requestedSlot as AssetSlot)) {
+        if (!KNOWN_PANEL_SLOTS.includes(requestedSlot as AssetSlot)) {
           findings.push(
             finding({
               id: 'asset.panel.slot_unknown',
@@ -211,7 +229,7 @@ export async function renderHtmlPanels(input: {
               stage: 'assets',
               field: 'panelHtmlPath',
               message: `${label} targets unknown slot "${requestedSlot}".`,
-              fix: `Use one of: ${KNOWN_SCREENSHOT_SLOTS.join(', ')}.`,
+              fix: `Use one of: ${KNOWN_PANEL_SLOTS.join(', ')}.`,
             }),
           );
         }
@@ -237,6 +255,48 @@ export async function renderHtmlPanels(input: {
           }),
         );
       }
+      let variant: 'a' | 'b' | undefined;
+      let variantLabel: string | undefined;
+      if (CREATIVE_SLOTS.has(target.slot)) {
+        const variantBase = `${target.slot}|${locale}`;
+        const requested = meta.variant === 'a' || meta.variant === 'b' ? meta.variant : undefined;
+        const available = (['a', 'b'] as const).find(
+          (candidate) => !usedVariants.has(`${variantBase}|${candidate}`),
+        );
+        if (requested && usedVariants.has(`${variantBase}|${requested}`)) {
+          findings.push(
+            finding({
+              id: 'asset.panel.variant',
+              severity: 'warning',
+              store: findingStoreForSlot(target.slot),
+              stage: 'assets',
+              field: `${target.slot}/${locale}`,
+              message: `${label} repeats creative variant "${requested}" for ${target.slot}/${locale}.`,
+              fix: 'Use data-variant="a" once and data-variant="b" once per creative slot and locale.',
+            }),
+          );
+          continue;
+        }
+        if (!requested && !available) {
+          findings.push(
+            finding({
+              id: 'asset.panel.variant',
+              severity: 'warning',
+              store: findingStoreForSlot(target.slot),
+              stage: 'assets',
+              field: `${target.slot}/${locale}`,
+              message: `${label} is a third creative panel for ${target.slot}/${locale}; only variants a and b exist.`,
+              fix: 'Keep at most two panels per creative slot and locale, optionally tagged data-variant="a" and data-variant="b".',
+            }),
+          );
+          continue;
+        }
+        variant = requested ?? available;
+        if (variant) {
+          usedVariants.add(`${variantBase}|${variant}`);
+          variantLabel = meta.label ?? 'html panel';
+        }
+      }
       const base = `${target.slot.replaceAll('.', '-')}-${locale}`;
       const index = (counts.get(base) ?? 0) + 1;
       counts.set(base, index);
@@ -245,6 +305,7 @@ export async function renderHtmlPanels(input: {
         target,
         locale,
         output: path.join(input.outputDir, `${base}-${index}.png`),
+        ...(variant ? { variant, variantLabel } : {}),
       });
     }
 
@@ -291,6 +352,7 @@ export async function renderHtmlPanels(input: {
           format: 'png',
           hasAlpha: false,
           captureIds: entry.meta.capture ? [entry.meta.capture] : [],
+          ...(entry.variant ? { variant: entry.variant, variantLabel: entry.variantLabel } : {}),
         });
       }
       await context.close();
@@ -310,7 +372,11 @@ export async function renderHtmlPanels(input: {
         }),
       );
     }
+    const optional = new Set(input.optionalSlots ?? []);
     for (const target of input.slots) {
+      if (optional.has(target.slot)) {
+        continue;
+      }
       for (const locale of input.locales) {
         if (!assets.some((asset) => asset.slot === target.slot && asset.locale === locale)) {
           findings.push(

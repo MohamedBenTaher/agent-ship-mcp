@@ -205,12 +205,22 @@ For art-directed slides — aso-shots style DNA, spill cards, hand-built composi
 
 Contract:
 
-- `data-slot` is the AgentShip slot: `apple.iphone` (1206×2622), `apple.ipad` (2064×2752), `play.phone` (1080×1920), `play.tablet7` (1200×1920), or `play.tablet10` (1600×2560). Panels for slots not in the current `stores` request are ignored, so one HTML file can cover both stores and all tablets.
+- `data-slot` is the AgentShip slot: screenshots `apple.iphone` (1206×2622), `apple.ipad` (2064×2752), `play.phone` (1080×1920), `play.tablet7` (1200×1920), `play.tablet10` (1600×2560); plus optional overrides `apple.product_page_header` (3840×1646), `apple.search_results` (3840×2560), and `play.feature_graphic` (1024×500). Panels for slots not in the current `stores` request are ignored, so one HTML file can cover the whole listing.
 - `data-locale` defaults to the project's primary locale. Only locales in `locales` (or the primary locale) are rendered.
 - `data-capture` is optional; when present it is recorded on the asset.
+- Apple creative slots accept optional `data-variant="a"|"b"` (unlabelled panels default to `a` then `b` in DOM order; at most two per slot/locale) and `data-label` for the review badge. Optional creative/feature panels replace those slots when present; when absent, the existing rendered assets are kept. `render_feature_graphic` also accepts `panelHtmlPath` for a `play.feature_graphic`-only file.
+- The panel HTML must be offline-safe: local relative fonts and captures or data URIs. Network requests are blocked and reported (`asset.panel.network_blocked`).
+- Apple Creative Assets: keep all essential copy and focal content inside the safe area — `apple.product_page_header` safe 1646×661 at (1097, 493); `apple.search_results` safe 2168×1030 at (836, 765). Decorative background may extend beyond it.
+
+Art direction rules (also embedded in the `render_screenshots` / `render_feature_graphic` tool guidance):
+
+1. **Derive motifs from the app's own UI** — cards, receipts, ledger rows, stamps, tags, maps, meters, tabs, charts — and the brand palette. Do not use generic filler shapes (gradient orbs, blobs, concentric circles, glow dots, glassmorphism, pill-chip clutter) unless the app itself uses them.
+2. **Editorial copy hierarchy** — 2–5 word headline with one highlighted word, a short concrete subhead, brand mark top-left, consistent type scale.
+3. **Keep callouts off the hero UI** — never cover status-bar content, screen titles, key amounts, primary buttons or form inputs; anchor receipts/tags on quiet margins or screen edges.
+4. **Inspect the rendered PNGs** — view the output or review page and fix overlaps, clipped text, or cramped spacing before sealing.
 - Author each `.panel` at its slot's exact aspect ratio. The exporter screenshots the element at the device scale needed to hit the store pixel size. If the ratio drifts by more than 0.5%, it warns (`asset.panel.ratio`) and centre-crops to fit.
 - Local relative captures and fonts are allowed. Network requests are blocked and reported (`asset.panel.network_blocked`); embed remote assets as data URIs or local files.
-- Only the slots present in the HTML are replaced on the work asset list; other assets (icons, Apple Creative Assets, feature graphic) are kept. Run the default render first if those do not exist yet.
+- Only the slots present in the HTML are replaced on the work asset list; icons and any untouched slots are kept. Run the default render first if those do not exist yet. Replacing creative slots clears stale variant picks for that slot/locale.
 - Chromium rasterisation can differ by a pixel between runs, so panels are not golden-hash tested byte-for-byte; each rendered PNG is hashed into the packet.
 
 `render_html_panels` is not a separate tool — pass `panelHtmlPath` to `render_screenshots` with `stores` (and optional `locales`); captures and captions are ignored for that call.

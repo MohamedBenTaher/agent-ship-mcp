@@ -176,6 +176,12 @@ describe('screenshot studio', () => {
       </style></head><body>
       <div class="panel" data-slot="apple.iphone" data-locale="en-US" data-capture="list">
         <h1>The shared list</h1><img src="one.png" alt="">
+      </div>
+      <div class="panel" data-slot="apple.product_page_header" data-locale="en-US" data-label="panel art" style="width:960px;height:411.5px;background:#191512;color:#faf9f0">
+        <h1>Made for the household</h1>
+      </div>
+      <div class="panel" data-slot="play.feature_graphic" data-locale="en-US" style="width:512px;height:250px;background:#ef6a32;color:#191512">
+        <h1>The shared list</h1>
       </div></body></html>`,
     );
     await detectProject(root);
@@ -188,16 +194,35 @@ describe('screenshot studio', () => {
       });
     const first = await render();
     assert.equal(first.findings.filter((f) => f.severity === 'blocker').length, 0);
+    assert.deepEqual(
+      first.findings.filter((f) => f.id === 'asset.panel.missing'),
+      [],
+      'optional creative/feature slots must not warn when absent',
+    );
     const phone = first.assets.find((asset) => asset.slot === 'apple.iphone');
     assert.ok(phone, 'expected an apple.iphone asset');
     assert.deepEqual([phone.width, phone.height], [1206, 2622]);
     assert.deepEqual(phone.captureIds, ['list']);
     const meta = await sharp(phone.path).metadata();
     assert.equal(meta.hasAlpha, false);
+    const header = first.assets.find((asset) => asset.slot === 'apple.product_page_header');
+    assert.ok(header, 'expected an apple.product_page_header panel asset');
+    assert.deepEqual([header.width, header.height], [3840, 1646]);
+    assert.equal(header.variant, 'a');
+    assert.equal(header.variantLabel, 'panel art');
     const second = await render();
     const again = second.assets.find((asset) => asset.slot === 'apple.iphone');
     assert.ok(again, 'second render should produce an apple.iphone asset');
     assert.deepEqual([again.width, again.height], [1206, 2622]);
+
+    const feature = await runRenderFeature({
+      projectRoot: root,
+      locale: 'en-US',
+      panelHtmlPath: 'panels.html',
+    });
+    assert.ok(feature.asset, 'expected a feature graphic panel asset');
+    assert.equal(feature.asset.slot, 'play.feature_graphic');
+    assert.deepEqual([feature.asset.width, feature.asset.height], [1024, 500]);
   });
 
   it('emits an iPad screenshot only when the project supports iPad', async () => {

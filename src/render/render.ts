@@ -79,6 +79,54 @@ export function screenshotSlots(
   return slots;
 }
 
+/**
+ * Slots a panel HTML file may target when render_screenshots runs: the
+ * requested store screenshots (required) plus Apple Creative Assets and the
+ * Play feature graphic (optional overrides; kept as before when absent).
+ */
+export function panelTargets(
+  project: Project,
+  stores: Store[],
+): { slots: Array<{ slot: AssetSlot; size: [number, number] }>; optionalSlots: AssetSlot[] } {
+  const snapshot = loadSnapshot();
+  const slots = [...screenshotSlots(project, stores)];
+  const optionalSlots: AssetSlot[] = [];
+  if (stores.includes('apple') && project.platforms.includes('ios')) {
+    slots.push(
+      {
+        slot: 'apple.product_page_header',
+        size: pair(
+          snapshot.implementation_choices.apple_product_page_header_px,
+          'apple product page header',
+        ),
+      },
+      {
+        slot: 'apple.search_results',
+        size: pair(snapshot.implementation_choices.apple_search_results_px, 'apple search results'),
+      },
+    );
+    optionalSlots.push('apple.product_page_header', 'apple.search_results');
+  }
+  if (stores.includes('google') && project.platforms.includes('android')) {
+    slots.push({
+      slot: 'play.feature_graphic',
+      size: pair(snapshot.google_play.feature_graphic.px, 'feature graphic'),
+    });
+    optionalSlots.push('play.feature_graphic');
+  }
+  return { slots, optionalSlots };
+}
+
+export function featureGraphicTargets(): Array<{ slot: AssetSlot; size: [number, number] }> {
+  const snapshot = loadSnapshot();
+  return [
+    {
+      slot: 'play.feature_graphic',
+      size: pair(snapshot.google_play.feature_graphic.px, 'feature graphic'),
+    },
+  ];
+}
+
 export async function renderScreenshots(input: {
   project: Project;
   stores: Store[];

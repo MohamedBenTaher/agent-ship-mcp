@@ -60,6 +60,8 @@ import { renderHtmlPanels } from './render/html-panels.js';
 import {
   type CaptionInput,
   type CaptureInput,
+  featureGraphicTargets,
+  panelTargets,
   renderFeatureGraphic,
   renderScreenshots,
   screenshotSlots,
@@ -184,9 +186,11 @@ export async function runRenderScreenshots(input: {
   const key = projectKey(project.root);
   if (input.panelHtmlPath) {
     const locales = input.locales?.length ? input.locales : [project.locales[0] ?? 'en-US'];
+    const targets = panelTargets(project, input.stores);
     const rendered = await renderHtmlPanels({
       htmlPath: path.resolve(project.root, input.panelHtmlPath),
-      slots: screenshotSlots(project, input.stores),
+      slots: targets.slots,
+      optionalSlots: targets.optionalSlots,
       locales,
       defaultLocale: project.locales[0] ?? 'en-US',
       outputDir: path.join(workDir(key), 'rendered'),
@@ -196,6 +200,25 @@ export async function runRenderScreenshots(input: {
     const replaced = new Set(published.map((asset) => `${asset.slot}|${asset.locale}`));
     const kept = previous.filter((asset) => !replaced.has(`${asset.slot}|${asset.locale}`));
     saveWork(key, 'assets', [...kept, ...published]);
+    // Panels replace creative slots wholesale (including variants), so stale
+    // picks from an earlier packet must not hide the new panel asset.
+    const picks = loadWork<Record<string, string>>(key, 'creativePicks');
+    if (picks) {
+      let changed = false;
+      for (const asset of published) {
+        if (asset.slot !== 'apple.product_page_header' && asset.slot !== 'apple.search_results') {
+          continue;
+        }
+        const pickKey = `${asset.slot}:${asset.locale}`;
+        if (pickKey in picks) {
+          delete picks[pickKey];
+          changed = true;
+        }
+      }
+      if (changed) {
+        saveWork(key, 'creativePicks', picks);
+      }
+    }
     return { assets: published, findings: rendered.findings };
   }
   const captures = input.captures?.length ? input.captures : storedCaptures(key);
@@ -397,6 +420,7 @@ export async function runRenderFeature(input: {
   locales?: string[];
   captions?: Array<{ locale: string; headline: string; subhead?: string }>;
   backend?: 'vector' | 'html';
+  panelHtmlPath?: string;
 }): Promise<{ asset?: Asset; assets: Asset[]; findings: Finding[] }> {
   const project = await requireProject(input.projectRoot);
   const key = projectKey(project.root);
@@ -411,6 +435,26 @@ export async function runRenderFeature(input: {
     : (input.locales?.length ? input.locales : [input.locale ?? project.locales[0] ?? 'en-US']).map(
         (locale) => ({ locale, headline: fallbackHeadline, subhead: fallbackSubhead }),
       );
+  if (input.panelHtmlPath) {
+    const locales = [...new Set(targets.map((item) => item.locale))];
+    const rendered = await renderHtmlPanels({
+      htmlPath: path.resolve(project.root, input.panelHtmlPath),
+      slots: featureGraphicTargets(),
+      locales,
+      defaultLocale: project.locales[0] ?? 'en-US',
+      outputDir: path.join(workDir(key), 'rendered'),
+    });
+    if (rendered.assets.length === 0) {
+      throw new Error(
+        'panelHtmlPath rendered no panel for play.feature_graphic. Add a .panel with data-slot="play.feature_graphic" and the slot ratio (1024×500).',
+      );
+    }
+    const published = publishRendered(project, rendered.assets);
+    const previous = loadWork<Asset[]>(key, 'assets') ?? [];
+    const kept = previous.filter((asset) => asset.slot !== 'play.feature_graphic');
+    saveWork(key, 'assets', [...kept, ...published]);
+    return { asset: published[0], assets: published, findings: rendered.findings };
+  }
   const findings: Finding[] = [];
   const published: Asset[] = [];
   const featureCaptions: CaptionInput[] = [];
