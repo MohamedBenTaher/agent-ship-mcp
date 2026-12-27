@@ -8,16 +8,20 @@
 - [ ] `npm run build` succeeds and `npm pack --dry-run` contains `dist/index.js` and `docs/requirements/`.
 - [ ] `docs/V1_STATUS.md` matches the shipped behavior.
 - [ ] You are logged in to npm with 2FA on the correct account: `npm whoami`.
-- [ ] The version in `package.json` is the one you intend to publish (`0.1.0` for the first beta).
+- [ ] The version in `package.json` (and `server.json`) is the one you intend to publish (current: `0.6.0`).
 - [ ] The release note pastes the caveats from `docs/VERIFICATION.md#not-measured-yet-ship-these-caveats-with-0x`.
+- [ ] The GitHub repository is public so the package metadata and README links resolve for everyone.
+
+See [docs/SHIPPING-PLAN.md](SHIPPING-PLAN.md) for the current dated release sequence and status.
 
 ## Publish
 
 ```bash
 npm run build
 npm pack --dry-run          # inspect the tarball
-npm publish                 # publishes agentship-mcp@<version>
-npx -y agentship-mcp --help # or register it in any MCP client (Cursor, Claude Code, OpenCode, Codex, VS Code) and list tools
+npm publish --access public # publishes agentship-mcp@<version>
+npm view agentship-mcp version
+# then register the published bin in any MCP client (Cursor, Claude Code, OpenCode, Codex, VS Code) and list tools
 ```
 
 CI never publishes. Publishing is a manual owner action.
