@@ -8,8 +8,8 @@ Dated 2026-12-27. This is the tracked release plan for the public launch of Agen
 | --- | --- |
 | Package | `agentship-mcp@0.6.1` (unscoped, public) |
 | Repo | https://github.com/MohamedBenTaher/agent-ship-mcp (public) |
-| npm latest now | `0.6.0` (published 2026-12-27; dogfood bin bug) |
-| Target npm latest | `0.6.1` (fixes `agentship-dogfood` bin) |
+| npm latest now | `0.6.1` (published 2026-12-27; 0.6.0 had the dogfood bin bug) |
+| Target npm latest | `0.6.1` (shipped; 0.6.0 deprecate pending) |
 | MCP Registry name | `io.github.MohamedBenTaher/agentship` (`server.json` at 0.6.1) |
 | License / engine | MIT / Node `>=22.13` |
 
@@ -36,26 +36,23 @@ Caveats that must ship with every release note (from [docs/VERIFICATION.md](VERI
 ### Done
 
 - [x] GitHub repo is **public**: https://github.com/MohamedBenTaher/agent-ship-mcp; `origin` uses the canonical URL.
-- [x] npm auth refreshed; `agentship-mcp@0.6.0` published 2026-12-27 (`latest: 0.6.0`, gitHead `30c669d`, 102 files, 199 kB). Main `agentship-mcp` bin works.
+- [x] npm auth refreshed; `agentship-mcp@0.6.0` published 2026-12-27, then `0.6.1` published 2026-12-27 (`latest: 0.6.1`, gitHead `e5acf02`, 102 files). Fresh `npx -y -p agentship-mcp@0.6.1 agentship-dogfood --app ...` smoke passed.
 - [x] Found and fixed the 0.6.0 packaging bug: `agentship-dogfood` exited silently through npm's symlink. Fix committed at `f94804f`; version aligned at `0.6.1` in `package.json` and `server.json`; `mcpName` set.
+- [x] GitHub tag + release `v0.6.1` created: https://github.com/MohamedBenTaher/agent-ship-mcp/releases/tag/v0.6.1
+- [x] Reddit launch published to r/SideProject: https://www.reddit.com/r/SideProject/comments/1yv0n24/agentship_mcp_free_local_app_store_and_play/ (u/Left_Owl_7401). HN blocked: Show HN temporarily restricted (`/showlim`), normal submit rejected (`fnop=toonew`). r/reactnative bans self-promotion; r/FlutterDev restricts app promotion.
 - [x] Local verification on 0.6.1: `npm test` **176/176**, `npm run typecheck`, `npm run lint`, `npm run build`, `npm run e2e`, `npm run corpus -- --fixtures-only` (**5/5**), and `npm pack` + `scripts/pack-smoke.ts` pass including the installed dogfood bin check.
 - [x] README updated for the public repo: npm-first quick start, correct dogfood npx command, 0.6 renderer/panel capabilities, fresh HTML-panel hero image, full 28-tool list, publish steps, repo map.
 - [x] Launch pack and visuals added: `docs/LAUNCH-PACK.md`, `docs/assets/social-preview-1200x630.png`, `docs/assets/launch/*` (4 slides, feature graphic, product page header).
 - [x] Public-repo secret scan: no `.env`, `.p8`, keystore, or credential files tracked.
 - [x] Tracked shipping plan and updated publishing/announcement docs.
 
-### Blocked (owner action)
+### Outstanding
 
-- [ ] **Publish 0.6.1 — pending owner 2FA prompt.** `npm publish --access public` in a non-interactive shell returns `EOTP` because the account 2FA mode is `auth-and-writes`. The owner runs it in a terminal / completes the 6-digit prompt (or supplies a current OTP). Verify:
-  - `npm view agentship-mcp version` → `0.6.1`
-  - `npm view agentship-mcp dist-tags` → `{ latest: '0.6.1' }`
-
-### Open after publish
-
-- [ ] Deprecate 0.6.0 with a pointer to 0.6.1 (`npm deprecate agentship-mcp@0.6.0 "agentship-dogfood bin exited silently via npm symlink; use 0.6.1"`).
-- [ ] GitHub release/tag `v0.6.1`.
-- [ ] MCP Registry publish (`io.github.MohamedBenTaher/agentship`).
-- [ ] Announcement/launch distribution and post-publish verification.
+- [ ] **Deprecate 0.6.0 — pending owner 2FA.** `npm deprecate agentship-mcp@0.6.0 "agentship-dogfood bin exited silently via npm symlink; use 0.6.1"` returned `EOTP` in a non-interactive shell; run in a terminal with 2FA.
+- [ ] **Hacker News — blocked by site/account restrictions.** Retry later from an established HN account (or after this account is allowed to submit); copy is ready in `docs/LAUNCH-PACK.md`. Do not evade restrictions.
+- [ ] MCP Registry publish (`io.github.MohamedBenTaher/agentship`; `mcp-publisher` not installed yet).
+- [ ] Set GitHub social preview to `docs/assets/social-preview-1200x630.png`.
+- [ ] Remaining launch channels: X thread, Product Hunt, Indie Hackers, LinkedIn, Dev.to technical article; do not post to r/reactnative or promote in r/FlutterDev.
 
 ## Phase 1 — Final pre-flight (local, repeat before publish)
 

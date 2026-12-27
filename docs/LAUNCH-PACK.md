@@ -15,6 +15,12 @@ Operational pack for launching the public repo + npm package. Copy is ready to p
 | Node | >= 22.13 |
 | Optional HTML renderer | needs Chrome/Chromium (or `AGENTSHIP_CHROMIUM_PATH` / `npx playwright install chromium`); default Takumi renderer needs no browser |
 
+## Launch log
+
+- **2026-12-27 — Reddit r/SideProject published:** https://www.reddit.com/r/SideProject/comments/1yv0n24/agentship_mcp_free_local_app_store_and_play/ (author u/Left_Owl_7401).
+- **2026-12-27 — Hacker News blocked:** `Show HN:` submissions redirect to https://news.ycombinator.com/showlim (HN is temporarily restricting Show HNs), and a normal link submission returned "Sorry, your account isn't able to submit this site." (`fnop=toonew`). No HN post was created; retry later from an established account (do not create duplicate accounts or evade the restriction).
+- **Subreddit rule check:** r/reactnative rule 1 bans all self-promotion; r/FlutterDev bans app advertising and low-effort posts. Do not post this launch there as-is — only share a substantive technical article if published later. r/SideProject is the allowed launch venue.
+
 **One-liner:** Free, local MCP server that preps a React Native or Flutter app for App Store and Google Play submission — localized metadata, store screenshots + Apple/Google creatives from your real UI, preflight checks, and an approval-gated submission packet. No account, no cloud.
 
 **Beta caveats (always include in long posts / release notes):**
