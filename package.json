@@ -1,12 +1,12 @@
 {
   "name": "agentship-mcp",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Local MCP server that prepares a React Native or Flutter app for App Store and Google Play submission.",
   "type": "module",
   "license": "MIT",
   "bin": {
-    "agentship-mcp": "./dist/index.js",
-    "agentship-dogfood": "./dist/dogfood/cli.js"
+    "agentship-mcp": "dist/index.js",
+    "agentship-dogfood": "dist/dogfood/cli.js"
   },
   "files": [
     "dist",

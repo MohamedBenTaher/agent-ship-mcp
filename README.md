@@ -112,9 +112,9 @@ Notes that matter across harnesses:
 If you have an app that already builds, get a first-pass report before wiring the MCP client:
 
 ```bash
-npx -y agentship-dogfood --app /absolute/path/to/your/app
+npx -y -p agentship-mcp agentship-dogfood --app /absolute/path/to/your/app
 # optional: add real screenshots for the render checks
-npx -y agentship-dogfood --app /absolute/path/to/your/app --captures /absolute/path/to/screenshots
+npx -y -p agentship-mcp agentship-dogfood --app /absolute/path/to/your/app --captures /absolute/path/to/screenshots
 ```
 
 From a source checkout, the same passes are `npm run dogfood -- --app /absolute/path/to/your/app` (after `npm install && npm run build`).
@@ -147,7 +147,7 @@ sh /absolute/path/to/agent-ship-mcp/scripts/dogfood.sh
 sh /absolute/path/to/agent-ship-mcp/scripts/dogfood.sh --captures ./screenshots
 ```
 
-With the npm package, `npx -y agentship-dogfood --app .` does the same for the current app directory.
+With the npm package, `npx -y -p agentship-mcp agentship-dogfood --app .` does the same for the current app directory.
 
 ## Bring your own captures, assets, and copy
 

@@ -57,9 +57,13 @@ async function main(): Promise<void> {
     await exec('npm', ['install', '--omit=dev', tarball], { cwd: stage });
     const installed = path.join(stage, 'node_modules', pkg.name);
     const bin = path.join(stage, 'node_modules', '.bin', 'agentship-mcp');
+    const dogfoodBin = path.join(stage, 'node_modules', '.bin', 'agentship-dogfood');
     const snapshotYaml = path.join(installed, 'docs', 'requirements', 'snapshot.yaml');
     if (!existsSync(bin)) {
       throw new Error('Packed install has no agentship-mcp bin');
+    }
+    if (!existsSync(dogfoodBin)) {
+      throw new Error('Packed install has no agentship-dogfood bin');
     }
     if (!existsSync(path.join(installed, 'dist', 'index.js'))) {
       throw new Error('Packed install is missing dist/index.js');
@@ -106,8 +110,19 @@ async function main(): Promise<void> {
     if (stderr.includes('BEGIN PRIVATE KEY') || stderr.includes('PRIVATE KEY')) {
       throw new Error('Packed server wrote key material to stderr');
     }
+    // The installed bin goes through npm's symlink; a main-module check that
+    // compares process.argv[1] raw would exit 0 silently.
+    const dogfoodOut = path.join(stage, 'dogfood-report.md');
+    const dogfood = await exec(
+      dogfoodBin,
+      ['--app', path.join(repo, 'fixtures', 'react-native-basic'), '--out', dogfoodOut],
+      { cwd: stage, env: { ...process.env, AGENTSHIP_HOME: home } },
+    );
+    if (!dogfood.stdout.includes('Dogfood report:') || !existsSync(dogfoodOut)) {
+      throw new Error(`Packed agentship-dogfood bin produced no report: ${dogfood.stdout}`);
+    }
     process.stdout.write(
-      `packed ${pkg.name}@${pkg.version} initialize ok, tools/list ${EXPECTED_TOOLS.length}, snapshot ${snapshot.snapshot_version}\n`,
+      `packed ${pkg.name}@${pkg.version} initialize ok, tools/list ${EXPECTED_TOOLS.length}, snapshot ${snapshot.snapshot_version}, dogfood bin ok\n`,
     );
   } finally {
     await rm(stage, { recursive: true, force: true });
