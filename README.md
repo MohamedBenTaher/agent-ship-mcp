@@ -175,7 +175,7 @@ pm view agentship-mcp version
 
 `prepack` runs `npm run build`, so the tarball contains `dist/` even though `dist/` is gitignored. The `bin` entries are `agentship-mcp` → `dist/index.js` and `agentship-dogfood` → `dist/dogfood/cli.js`. `engines` is Node `>=22.13`. CI runs `npm test`, typecheck, lint, build, e2e, corpus, and a packed-install smoke test, but CI does not publish.
 
-After the npm publish, list the server in the official MCP Registry (metadata only; the package stays on npm): `package.json` already carries `mcpName`, and `server.json` at the repo root is the registry record (`0.6.0`). Install `mcp-publisher`, run `mcp-publisher login github`, then `mcp-publisher validate` and `mcp-publisher publish`. Launch sequencing and announcement copy are in [docs/ANNOUNCEMENT.md](docs/ANNOUNCEMENT.md).
+After the npm publish, list the server in the official MCP Registry (metadata only; the package stays on npm): `package.json` already carries `mcpName`, and `server.json` at the repo root is the registry record (`0.6.1`). Install `mcp-publisher`, run `mcp-publisher login github`, then `mcp-publisher validate` and `mcp-publisher publish`. Launch sequencing and announcement copy are in [docs/ANNOUNCEMENT.md](docs/ANNOUNCEMENT.md), with ready-to-post drafts in [docs/LAUNCH-PACK.md](docs/LAUNCH-PACK.md).
 
 State and packets go to `AGENTSHIP_HOME`, or `~/.agentship` when that variable is unset. The directory is created mode `0700` when the process is allowed to.
 
@@ -310,7 +310,8 @@ The full boundary is in [the spec](docs/SPEC.md#anti-jobs) and [decisions](DECIS
 | [docs/CUSTOM-RESOURCES.md](docs/CUSTOM-RESOURCES.md) | Custom polished assets, metadata overrides, and the privacy policy generator. |
 | [docs/CORPUS.md](docs/CORPUS.md) | How to add accepted apps and documented causes to the corpus. |
 | [docs/PUBLISHING.md](docs/PUBLISHING.md) | The `0.x` beta publish checklist and caveats. |
-| [docs/SHIPPING-PLAN.md](docs/SHIPPING-PLAN.md) | Current release sequence, status, blockers, and rollback for 0.6.0. |
+| [docs/SHIPPING-PLAN.md](docs/SHIPPING-PLAN.md) | Current release sequence, status, blockers, and rollback for 0.6.1. |
+| [docs/LAUNCH-PACK.md](docs/LAUNCH-PACK.md) | Ready-to-post launch drafts for HN, X, Reddit, Product Hunt, and other forums. |
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | Verification evidence plan and gates. |
 | [docs/SPEC.md](docs/SPEC.md) | Product contract. Features, gates, v1 scope, anti-jobs. |
 | [docs/TECHNICAL_RECOMMENDATIONS.md](docs/TECHNICAL_RECOMMENDATIONS.md) | Stack, MCP tools, data model, milestones. |

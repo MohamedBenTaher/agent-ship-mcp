@@ -1,5 +1,7 @@
 # Announcing AgentShip MCP
 
+Ready-to-post drafts per channel (HN, X, Reddit, Product Hunt, etc.) live in [LAUNCH-PACK.md](LAUNCH-PACK.md).
+
 Launch plan for sharing AgentShip with indie developers. The one-line pitch:
 
 > **Free, local MCP that gets your React Native or Flutter app submitted to the
@@ -8,13 +10,15 @@ Launch plan for sharing AgentShip with indie developers. The one-line pitch:
 
 ## Pre-launch blockers (human-only steps)
 
-- [ ] npm auth: refresh the expired `~/.npmrc` token (`npm whoami` currently
-  returns 401), then from clean `main`: `npm publish --access public` for
-  `agentship-mcp@0.6.0` — until this runs, `npx -y agentship-mcp` serves the
-  older 0.2.6 package.
 - [x] Repository is public: `https://github.com/MohamedBenTaher/agent-ship-mcp`.
+- [x] npm auth refreshed (`npm whoami` = medbentaher); `agentship-mcp@0.6.0`
+  was published 2026-12-27.
+- [ ] Publish `agentship-mcp@0.6.1` (patch: fixes `agentship-dogfood` bin
+  exiting silently through npm's bin symlink; commit `f94804f`). Publishing
+  needs the owner's 2FA prompt; confirm `npm view agentship-mcp version`
+  returns `0.6.1` before announcing.
 - [ ] MCP Registry: install `mcp-publisher`, `mcp-publisher login github`,
-  `validate`, `publish` (metadata only; `server.json` is 0.6.0-ready).
+  `validate`, `publish` (metadata only; `server.json` is 0.6.1-ready).
 - [ ] Record a 20–30s demo GIF: render → review page pick → seal. The README
   hero image (`docs/assets/billy-html-panels.png`) covers static sharing;
   motion sells the tool.
@@ -24,7 +28,7 @@ Launch plan for sharing AgentShip with indie developers. The one-line pitch:
 
 ## Sequence
 
-1. **GitHub release** (this repo) — public, citable artifact. Tag `v0.6.0`
+1. **GitHub release** (this repo) — public, citable artifact. Tag `v0.6.1`
    carries the notes below; pin the repo link everywhere else.
 2. **npm publish** — unblocks `npx -y agentship-mcp` (the install line every
    announcement needs).

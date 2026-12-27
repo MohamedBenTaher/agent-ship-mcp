@@ -8,7 +8,7 @@
 - [ ] `npm run build` succeeds and `npm pack --dry-run` contains `dist/index.js` and `docs/requirements/`.
 - [ ] `docs/V1_STATUS.md` matches the shipped behavior.
 - [ ] You are logged in to npm with 2FA on the correct account: `npm whoami`.
-- [ ] The version in `package.json` (and `server.json`) is the one you intend to publish (current: `0.6.0`).
+- [ ] The version in `package.json` (and `server.json`) is the one you intend to publish (current: `0.6.1`).
 - [ ] The release note pastes the caveats from `docs/VERIFICATION.md#not-measured-yet-ship-these-caveats-with-0x`.
 - [ ] The GitHub repository is public so the package metadata and README links resolve for everyone.
 
