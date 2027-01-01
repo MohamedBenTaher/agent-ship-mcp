@@ -35,3 +35,4 @@ dogfood-report.md
 
 # Local-only tactical shipping plan (tracked roadmap: docs/ROADMAP.md)
 docs/SHIPPING-PLAN.local.md
+site/dist/

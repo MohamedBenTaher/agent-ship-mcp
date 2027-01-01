@@ -7,7 +7,7 @@ AgentShipMCP gets one React Native or Flutter app submitted to the App Store and
 
 It is a local stdio MCP server. There is no account and no hosted queue. It does not compile, sign, or edit the app. The default renderer is local and deterministic (Takumi + sharp); an optional Chromium backend renders art-directed HTML/CSS slides and agent-authored `.panel` HTML for store screenshots, Apple Creative Assets, and the Play feature graphic.
 
-The product contract is [docs/SPEC.md](docs/SPEC.md). What this tree actually implements, including the live-submit gate, is [docs/V1_STATUS.md](docs/V1_STATUS.md).
+The product contract is [docs/SPEC.md](docs/SPEC.md). What this tree actually implements, including the live-submit gate, is [docs/V1_STATUS.md](docs/V1_STATUS.md). The project site and searchable docs are at **https://mohamedbentaher.github.io/agent-ship-mcp/**.
 
 ![AgentShip-generated HTML store panels for billy — Split bills, not friendships](docs/assets/billy-html-panels.png)
 
